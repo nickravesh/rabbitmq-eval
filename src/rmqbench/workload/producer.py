@@ -56,7 +56,7 @@ async def producer_main(cfg: ProducerConfig, ctl: WorkerControl) -> None:
     out_dir = Path(cfg.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    events = EventLog(out_dir / "events.jsonl", src=f"producer:{cfg.producer_id}")
+    events = EventLog(out_dir / f"events-producer{cfg.producer_id}.jsonl", src=f"producer:{cfg.producer_id}")
     publish_log = PublishLog()
     stats = WorkerStats(role="producer", idx=cfg.producer_id, out_path=out_dir)
     stats.start()

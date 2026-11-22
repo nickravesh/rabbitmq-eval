@@ -45,7 +45,7 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
     out_dir = Path(cfg.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    events = EventLog(out_dir / "events.jsonl", src=f"consumer:{cfg.consumer_id}")
+    events = EventLog(out_dir / f"events-consumer{cfg.consumer_id}.jsonl", src=f"consumer:{cfg.consumer_id}")
     delivery_log = DeliveryLog()
     stats = WorkerStats(role="consumer", idx=cfg.consumer_id, out_path=out_dir)
     stats.start()
