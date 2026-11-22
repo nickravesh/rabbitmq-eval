@@ -1,2 +1,2 @@
 figure,status,files,source_tables,experiments,generated_utc,git_commit
-fig_e2_latency_vs_load,ok,results/figures/fig_e2_latency_vs_load.png;results/figures/fig_e2_latency_vs_load.svg,configs.csv;peak_sustainable.csv,calibrate_single,2026-11-22T22:31:43Z,
+fig_e2_latency_vs_load,ok,results/figures/fig_e2_latency_vs_load.png;results/figures/fig_e2_latency_vs_load.svg,configs.csv;peak_sustainable.csv,calibrate_single,2026-11-22T22:32:34Z,97067ae65ea725a7c99484db638e35d35dcc9567

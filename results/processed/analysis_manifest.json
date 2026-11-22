@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-11-22T22:30:50Z",
-  "git_commit": "40b3d20fecc43723c9984c5a21999de9acfd0998",
+  "generated_utc": "2026-11-22T22:32:30Z",
+  "git_commit": "97067ae65ea725a7c99484db638e35d35dcc9567",
   "n_runs": 44,
   "experiments": {
     "calibrate_single": {

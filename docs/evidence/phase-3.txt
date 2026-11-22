@@ -1,0 +1,492 @@
+Phase 3 evidence - Metrics, analysis, PerfTest, calibration
+generated: 2026-11-22T22:32:08Z
+git HEAD:  97067ae65ea725a7c99484db638e35d35dcc9567  dirty=yes
+
+==================== 1. git log ====================
+$ git log --oneline -6
+97067ae docs(m3): worklog, cross-check report and E2 figure prototype
+40b3d20 feat(m3): figure style, E2 latency figure, cross-check specs and report
+422e29e feat(m3): PerfTest runner/parser from a real capture, calibration, cap enforcement
+ed63d6e fix(m2/m3): close Phase 0-2 gaps and implement §5 metrics exactly
+a8241cb docs: add resume guide and handoff for pause
+9d28c51 feat(m2): run orchestration, broker lifecycle, fault injection, and smoke gates (phase-2)
+[exit 0]
+
+==================== 2. make test (unit + e2e, includes all §7.1 tests) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench pytest -q -m not integration -p no:cacheprovider
+........................................................................ [ 21%]
+........................................................................ [ 42%]
+........................................................................ [ 63%]
+........................................................................ [ 85%]
+..................................................                       [100%]
+338 passed, 4 deselected in 13.86s
+[exit 0]
+
+==================== 3. §7.1 test ids (L, A, T, R, C, FL, PT) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench pytest -q -p no:cacheprovider --collect-only -q tests/unit/test_latency.py tests/unit/test_aggregate.py tests/unit/test_throughput.py tests/unit/test_reliability.py tests/unit/test_recovery.py tests/unit/test_flags.py tests/unit/test_perftest_parser.py
+tests/unit/test_aggregate.py: 3
+tests/unit/test_flags.py: 13
+tests/unit/test_latency.py: 8
+tests/unit/test_perftest_parser.py: 7
+tests/unit/test_recovery.py: 7
+tests/unit/test_reliability.py: 10
+tests/unit/test_throughput.py: 12
+
+[exit 0]
+
+==================== 4. rmqbench analyze (smoke, calibration and cross-check runs) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench rmqbench analyze
+analyzed 44 runs -> results/processed
+  runs.csv               44 rows
+  configs.csv            16 rows
+  peak_sustainable.csv   5 rows
+  reliability.csv        1 rows
+  recovery.csv           1 rows
+  perftest.csv           3 rows
+  calibrate_single: runs=24 ok=24 valid=24
+  crosscheck_ceiling_perftest_single: runs=3 ok=3 valid=3
+  crosscheck_harness_single: runs=6 ok=6 valid=6
+  crosscheck_perftest_single: runs=6 ok=6 valid=6
+  smoke_cluster3: runs=1 ok=1 valid=1
+  smoke_single: runs=4 ok=4 valid=4
+[exit 0]
+
+==================== 5. processed tables ====================
+$ ls -l results/processed
+total 136
+-rw-r--r--@ 1 ali  staff   3696 Nov 22 14:32 analysis_manifest.json
+-rw-r--r--@ 1 ali  staff  16597 Nov 22 14:32 configs.csv
+-rw-r--r--@ 1 ali  staff    378 Nov 22 14:32 peak_sustainable.csv
+-rw-r--r--@ 1 ali  staff    580 Nov 22 14:32 perftest.csv
+-rw-r--r--@ 1 ali  staff    548 Nov 22 14:32 recovery.csv
+-rw-r--r--@ 1 ali  staff    651 Nov 22 14:32 reliability.csv
+-rw-r--r--@ 1 ali  staff  26198 Nov 22 14:32 runs.csv
+[exit 0]
+
+==================== 6. runs.csv (selected columns) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench python -c import pandas as pd; r=pd.read_csv('results/processed/runs.csv'); pd.set_option('display.width',250); pd.set_option('display.max_rows',200); print(r[['run_id','status','valid','flags','consumed_mean','p50_ms','p99_ms','sent','lost','duplicates','drain_status','outage_s','t_recovered_s','recv_rate_mean']].to_string())
+                                                   run_id status  valid               flags  consumed_mean      p50_ms      p99_ms      sent  lost  duplicates drain_status  outage_s  t_recovered_s  recv_rate_mean
+0                     calibrate_single__c01_c4a93c14__r01     ok   True                 NaN    1000.000000    0.524958    2.089209   29999.0   0.0         0.0     complete       NaN            NaN             NaN
+1                     calibrate_single__c01_c4a93c14__r02     ok   True                 NaN     999.900000    0.714416    1.800209   29999.0   0.0         0.0     complete       NaN            NaN             NaN
+2                     calibrate_single__c01_c4a93c14__r03     ok   True                 NaN    1000.050000    0.566583    2.215125   29998.0   0.0         0.0     complete       NaN            NaN             NaN
+3                     calibrate_single__c02_8ab84aca__r01     ok   True                 NaN    2000.000000    0.526583    1.691541   59997.0   0.0         0.0     complete       NaN            NaN             NaN
+4                     calibrate_single__c02_8ab84aca__r02     ok   True                 NaN    2000.000000    0.599625    2.105667   59997.0   0.0         0.0     complete       NaN            NaN             NaN
+5                     calibrate_single__c02_8ab84aca__r03     ok   True                 NaN    1999.950000    0.575000    2.210042   59999.0   0.0         0.0     complete       NaN            NaN             NaN
+6                     calibrate_single__c03_04600cd5__r01     ok   True                 NaN    2999.900000    0.510250    3.298875   89996.0   0.0         0.0     complete       NaN            NaN             NaN
+7                     calibrate_single__c03_04600cd5__r02     ok   True                 NaN    2999.900000    0.512667    3.438583   89996.0   0.0         0.0     complete       NaN            NaN             NaN
+8                     calibrate_single__c03_04600cd5__r03     ok   True                 NaN    3000.000000    0.525792    2.781958   89995.0   0.0         0.0     complete       NaN            NaN             NaN
+9                     calibrate_single__c04_1b1835d9__r01     ok   True                 NaN    4000.050000    0.531875    3.879500  119999.0   0.0         0.0     complete       NaN            NaN             NaN
+10                    calibrate_single__c04_1b1835d9__r02     ok   True                 NaN    4000.200000    0.522417    3.973250  119997.0   0.0         0.0     complete       NaN            NaN             NaN
+11                    calibrate_single__c04_1b1835d9__r03     ok   True                 NaN    4000.000000    0.519416    4.157375  119999.0   0.0         0.0     complete       NaN            NaN             NaN
+12                    calibrate_single__c05_81c9261f__r01     ok   True                 NaN    6000.450000    0.625750    9.442125  180000.0   0.0         0.0     complete       NaN            NaN             NaN
+13                    calibrate_single__c05_81c9261f__r02     ok   True                 NaN    6000.050000    0.586667    9.558750  179997.0   0.0         0.0     complete       NaN            NaN             NaN
+14                    calibrate_single__c05_81c9261f__r03     ok   True                 NaN    6000.000000    0.620417    9.858916  179997.0   0.0         0.0     complete       NaN            NaN             NaN
+15                    calibrate_single__c06_229fc96b__r01     ok   True                 NaN    8000.000000    0.322958   19.614584  239999.0   0.0         0.0     complete       NaN            NaN             NaN
+16                    calibrate_single__c06_229fc96b__r02     ok   True                 NaN    7999.800000    0.205667   22.211166  239999.0   0.0         0.0     complete       NaN            NaN             NaN
+17                    calibrate_single__c06_229fc96b__r03     ok   True                 NaN    8000.200000    0.185208   17.170542  239999.0   0.0         0.0     complete       NaN            NaN             NaN
+18                    calibrate_single__c07_467c989f__r01     ok   True      client_limited   10000.000000    0.191833   26.781875  299999.0   0.0         0.0     complete       NaN            NaN             NaN
+19                    calibrate_single__c07_467c989f__r02     ok   True      client_limited   10000.200000    0.195625   26.011791  299999.0   0.0         0.0     complete       NaN            NaN             NaN
+20                    calibrate_single__c07_467c989f__r03     ok   True      client_limited   10000.000000    0.211625   36.000500  299999.0   0.0         0.0     complete       NaN            NaN             NaN
+21                    calibrate_single__c08_cbf08565__r01     ok   True      client_limited   12000.050000  166.596000  189.981167  360000.0   0.0         0.0     complete       NaN            NaN             NaN
+22                    calibrate_single__c08_cbf08565__r02     ok   True      client_limited   11914.200000  169.416917  204.256375  358260.0   0.0         0.0     complete       NaN            NaN             NaN
+23                    calibrate_single__c08_cbf08565__r03     ok   True      client_limited   11996.550000  167.217125  196.080833  359932.0   0.0         0.0     complete       NaN            NaN             NaN
+24  crosscheck_ceiling_perftest_single__c01_37a8eec1__r01     ok   True                 NaN   38114.577778         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN    38114.577778
+25  crosscheck_ceiling_perftest_single__c01_37a8eec1__r02     ok   True                 NaN   37950.977778         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN    37950.977778
+26  crosscheck_ceiling_perftest_single__c01_37a8eec1__r03     ok   True                 NaN   37987.022222         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN    37987.022222
+27           crosscheck_harness_single__c01_610d947d__r01     ok   True                 NaN    2000.000000    0.369250    8.840625  149999.0   0.0         0.0     complete       NaN            NaN             NaN
+28           crosscheck_harness_single__c01_610d947d__r02     ok   True                 NaN    1999.983333    0.344834   10.034708  149999.0   0.0         0.0     complete       NaN            NaN             NaN
+29           crosscheck_harness_single__c01_610d947d__r03     ok   True                 NaN    2000.000000    0.346125    9.224250  149998.0   0.0         0.0     complete       NaN            NaN             NaN
+30           crosscheck_harness_single__c02_395d785d__r01     ok   True                 NaN    1999.983333    0.571916    4.107708  149999.0   0.0         0.0     complete       NaN            NaN             NaN
+31           crosscheck_harness_single__c02_395d785d__r02     ok   True                 NaN    2000.000000    0.541375    1.268875  149999.0   0.0         0.0     complete       NaN            NaN             NaN
+32           crosscheck_harness_single__c02_395d785d__r03     ok   True                 NaN    1999.983333    0.572000    1.898333  149997.0   0.0         0.0     complete       NaN            NaN             NaN
+33          crosscheck_perftest_single__c01_610d947d__r01     ok   True                 NaN    2001.000000         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2001.000000
+34          crosscheck_perftest_single__c01_610d947d__r02     ok   True                 NaN    2001.133333         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2001.133333
+35          crosscheck_perftest_single__c01_610d947d__r03     ok   True                 NaN    2000.888889         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2000.888889
+36          crosscheck_perftest_single__c02_395d785d__r01     ok   True                 NaN    2000.866667         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2000.866667
+37          crosscheck_perftest_single__c02_395d785d__r02     ok   True                 NaN    2001.066667         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2001.066667
+38          crosscheck_perftest_single__c02_395d785d__r03     ok   True                 NaN    2000.956522         NaN         NaN       NaN   NaN         NaN          NaN       NaN            NaN     2000.956522
+39                      smoke_cluster3__c01_37a8eec1__r01     ok   True  cpu_oversubscribed            NaN    0.934583   43.654292   15433.0   0.0         0.0     complete  0.203069       0.999834             NaN
+40                        smoke_single__c01_610d947d__r01     ok   True                 NaN     500.000000    0.559041    2.420458    6499.0   0.0         0.0     complete       NaN            NaN             NaN
+41                        smoke_single__c01_610d947d__r02     ok   True                 NaN     500.000000    0.598917    2.326917    6499.0   0.0         0.0     complete       NaN            NaN             NaN
+42                        smoke_single__c02_395d785d__r01     ok   True                 NaN     500.000000    0.819000    1.684833    6499.0   0.0         0.0     complete       NaN            NaN             NaN
+43                        smoke_single__c02_395d785d__r02     ok   True                 NaN     500.000000    0.824583    1.732958    6499.0   0.0         0.0     complete       NaN            NaN             NaN
+[exit 0]
+
+==================== 7. configs.csv (calibration) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench python -c import pandas as pd; c=pd.read_csv('results/processed/configs.csv'); pd.set_option('display.width',250); print(c[c.experiment=='calibrate_single'][['label','n_reps','n_valid','n_hollow','consumed_mean_median','p50_ms_median','p99_ms_median','p99_ms_min','p99_ms_max','bench_cpu_pct_mean_median','sustainable_config']].sort_values('label').to_string())
+                     label  n_reps  n_valid  n_hollow  consumed_mean_median  p50_ms_median  p99_ms_median  p99_ms_min  p99_ms_max  bench_cpu_pct_mean_median sustainable_config
+0   classic-transient-1000       3        3         0               1000.00       0.566583       2.089209    1.800209    2.215125                  49.557193               True
+6  classic-transient-10000       3        3         3              10000.00       0.195625      26.781875   26.011791   36.000500                 156.094596              False
+7  classic-transient-12000       3        3         3              11996.55     167.217125     196.080833  189.981167  204.256375                 176.346267              False
+1   classic-transient-2000       3        3         0               2000.00       0.575000       2.105667    1.691541    2.210042                  62.408106               True
+2   classic-transient-3000       3        3         0               2999.90       0.512667       3.298875    2.781958    3.438583                  69.127437               True
+3   classic-transient-4000       3        3         0               4000.05       0.522417       3.973250    3.879500    4.157375                  78.281797               True
+4   classic-transient-6000       3        3         0               6000.05       0.620417       9.558750    9.442125    9.858916                  95.029873               True
+5   classic-transient-8000       3        3         0               8000.00       0.205667      19.614584   17.170542   22.211166                 133.617627               True
+[exit 0]
+
+==================== 8. analysis_manifest.json ====================
+$ cat results/processed/analysis_manifest.json
+{
+  "generated_utc": "2026-11-22T22:32:30Z",
+  "git_commit": "97067ae65ea725a7c99484db638e35d35dcc9567",
+  "n_runs": 44,
+  "experiments": {
+    "calibrate_single": {
+      "runs": 24,
+      "ok": 24,
+      "valid": 24,
+      "git_commits": [
+        "422e29e9294194d78c5d2a9ba021ad43751264f9"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_ceiling_perftest_single": {
+      "runs": 3,
+      "ok": 3,
+      "valid": 3,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_harness_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_perftest_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "smoke_cluster3": {
+      "runs": 1,
+      "ok": 1,
+      "valid": 1,
+      "git_commits": [
+        "a8241cbbd0f537751a02afda47c256e3939ac47d"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "smoke_single": {
+      "runs": 4,
+      "ok": 4,
+      "valid": 4,
+      "git_commits": [
+        "a8241cbbd0f537751a02afda47c256e3939ac47d"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    }
+  },
+  "invalid_runs": [],
+  "failed_runs": [],
+  "drain_incomplete_runs": [],
+  "flagged_runs": [
+    {
+      "run_id": "calibrate_single__c07_467c989f__r01",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep1",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c07_467c989f__r02",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep2",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c07_467c989f__r03",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep3",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r01",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep1",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r02",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep2",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r03",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep3",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "smoke_cluster3__c01_37a8eec1__r01",
+      "run_dir": "results/raw/smoke_cluster3/c01_37a8eec1/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    }
+  ],
+  "tables": {
+    "runs.csv": 44,
+    "configs.csv": 16,
+    "peak_sustainable.csv": 5,
+    "reliability.csv": 1,
+    "recovery.csv": 1,
+    "perftest.csv": 3
+  }
+}[exit 0]
+
+==================== 9. results/calibration.json ====================
+$ cat results/calibration.json
+{
+  "max_clean_rate_per_producer": 8000.0,
+  "per_step": {
+    "1000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        1000.0,
+        999.9,
+        1000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "2000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        2000.0,
+        2000.0,
+        2000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "3000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        2999.9,
+        2999.9,
+        3000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "4000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        4000.1,
+        4000.2,
+        4000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "6000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        6000.4,
+        6000.1,
+        6000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "8000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        8000.0,
+        7999.8,
+        8000.2
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "10000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 3,
+      "flags": [
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ]
+      ],
+      "consumed_mean": [
+        10000.0,
+        10000.2,
+        10000.0
+      ],
+      "reasons": [
+        "rep1: ['client_limited'] {'producer0': 'mean cpu_pct 87.7 >= 85.0'} bench_cpu_frac=0.0",
+        "rep2: ['client_limited'] {'producer0': 'mean cpu_pct 87.5 >= 85.0'} bench_cpu_frac=0.0",
+        "rep3: ['client_limited'] {'producer0': 'mean cpu_pct 88.1 >= 85.0'} bench_cpu_frac=0.0"
+      ],
+      "clean": false
+    },
+    "12000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 3,
+      "flags": [
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ]
+      ],
+      "consumed_mean": [
+        12000.0,
+        11914.2,
+        11996.5
+      ],
+      "reasons": [
+        "rep1: ['client_limited'] {'producer0': 'mean cpu_pct 98.6 >= 85.0'} bench_cpu_frac=0.0",
+        "rep2: ['client_limited'] {'producer0': 'mean cpu_pct 98.8 >= 85.0'} bench_cpu_frac=0.0",
+        "rep3: ['client_limited'] {'producer0': 'mean cpu_pct 99.0 >= 85.0'} bench_cpu_frac=0.0"
+      ],
+      "clean": false
+    }
+  },
+  "bench_cpus": 3.0,
+  "git_commit": "422e29e9294194d78c5d2a9ba021ad43751264f9",
+  "created_utc": "2026-11-22T22:08:38Z",
+  "spec": "experiments/calibrate_single.yaml"
+}[exit 0]
+
+==================== 10. rmqbench figures (E2 prototype drawn from calibration data) ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench rmqbench figures --only fig_e2_latency_vs_load --experiments calibrate_single
+  fig_e2_latency_vs_load: ok
+[exit 0]
+
+==================== 11. figure files ====================
+$ ls -l results/figures
+total 576
+-rw-r--r--@ 1 ali  staff  233816 Nov 22 14:32 fig_e2_latency_vs_load.png
+-rw-r--r--@ 1 ali  staff   52539 Nov 22 14:32 fig_e2_latency_vs_load.svg
+-rw-r--r--@ 1 ali  staff     295 Nov 22 14:32 figures_index.csv
+[exit 0]
+
+==================== 12. docs/evidence/crosscheck.md ====================
+$ cat docs/evidence/crosscheck.md
+# PerfTest cross-check (§7.3)
+
+Generated 2026-11-22 22:31 UTC by `rmqbench crosscheck` from `results/processed/runs.csv`.
+
+Settings (both tools): single node, fresh broker per run, 1 producer / 1 consumer, 1 KB, persistent, publisher confirms with a 500-message window, prefetch 100, manual ack, 2000 msg/s offered, 60 s. PerfTest receive rate = mean of its per-second `received` values for seconds >= 15 (§5.1); PerfTest median latency = median of its per-second consumer-latency medians over the same seconds. Harness = `consumed_mean` and per-run `p50` over the 60-s window after a 15-s warm-up. Values are medians over valid repetitions (range in brackets).
+
+| Case | Queue | Harness consumed msg/s | PerfTest recv msg/s | Deviation | <= 5 % | Harness p50 ms | PerfTest p50 ms | abs diff ms | tolerance ms | p50 OK | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| CC1 | classic | 2000.0 (2000.0-2000.0) | 2001.0 (2000.9-2001.1) | 0.05% | yes | 0.346 (0.345-0.369) | 0.151 | 0.195 | 1.000 | yes | **PASS** |
+| CC2 | quorum | 2000.0 (2000.0-2000.0) | 2001.0 (2000.9-2001.1) | 0.05% | yes | 0.572 (0.541-0.572) | 0.283 | 0.289 | 1.000 | yes | **PASS** |
+
+Valid reps: CC1 harness 3, PerfTest 3; CC2 harness 3, PerfTest 3
+Harness flags seen: CC1: none; CC2: none
+
+**Blocking criteria: PASS**
+
+## Harness ceiling ratio (informational)
+
+- calibrated `max_clean_rate_per_producer`: 8000 msg/s
+- harness 1P/1C consumed at that rate (median, calibration runs): 8000.0 msg/s
+- PerfTest 1P/1C unthrottled `recv_rate` (classic, transient, median of 3 reps): 37987.0 msg/s
+- **harness ceiling ratio = 0.21** (< 0.5: the E2 slide must state that latency above the harness ceiling was not measured and that E1/PerfTest supplies saturation throughput)
+[exit 0]
+
+==================== 13. validate-spec ====================
+$ docker exec -e RMQ_GIT_COMMIT=97067ae65ea725a7c99484db638e35d35dcc9567 -e RMQ_GIT_DIRTY=0 bench rmqbench validate-spec experiments/smoke_single.yaml experiments/smoke_cluster3.yaml experiments/calibrate_single.yaml experiments/crosscheck_perftest_single.yaml experiments/crosscheck_harness_single.yaml experiments/crosscheck_ceiling_perftest_single.yaml
+Spec experiments/smoke_single.yaml VALID: 2 configs, 2 runs, est. 106s
+Spec experiments/smoke_cluster3.yaml VALID: 1 configs, 1 runs, est. 101s
+Spec experiments/calibrate_single.yaml VALID: 8 configs, 24 runs, est. 2400s
+Spec experiments/crosscheck_perftest_single.yaml VALID: 2 configs, 6 runs, est. 510s
+Spec experiments/crosscheck_harness_single.yaml VALID: 2 configs, 6 runs, est. 870s
+Spec experiments/crosscheck_ceiling_perftest_single.yaml VALID: 1 configs, 3 runs, est. 255s
+[exit 0]
