@@ -12,3 +12,4 @@
 - 2026-11-21: Authored verification helper scripts: roundtrip.py, verify_stats_interval.py, verify_fault_primitives.py, verify_volume_wipe.py, verify_quorum.py, verify_cluster_fault.py, verify_phase0.sh.
 - 2026-11-21: Executed full Phase 0 acceptance verification suite; real command evidence saved to docs/evidence/phase-0.txt and docs/evidence/images.txt.
 - 2026-11-21: Phase 0 complete and verified. Tagged phase-0.
+- 2026-11-22: Remediation: Added explicit .PHONY declarations to Makefile to prevent file/directory collisions (e.g. slides/); committed tests, experiment configs, and core fixes; updated phase-0 tag.

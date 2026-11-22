@@ -1,304 +1,302 @@
-"""Tier 2: Boundary & Corner Cases — Workload Boundaries.
-
-Covers:
-- Extreme payload sizes (64B min, 1MB max, invalid sizes < 64B)
-- Zero and extreme in-flight semaphore limits
-- Rate profile edge cases (1 msg/s, 100k msg/s, zero duration burst)
-- Prefetch boundaries (1 to 65535)
-- Clock offset extremes and integer boundaries
-"""
+"""Tier 2 Boundary Value Analysis (BVA) for Workload: Codec, Sizes, and Pacing."""
 
 from __future__ import annotations
 
-import asyncio
-import math
-import random
-import struct
-from pathlib import Path
-from typing import Any
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+from rmqbench.workload.codec import (
+    HEADER,
+    HEADER_SIZE,
+    MAGIC,
+    VERSION,
+    Header,
+    decode,
+    encode,
+    make_padding,
+    run_tag_of,
+)
+from rmqbench.workload.pacing import Pacer, RateProfile
 
-HEADER_FORMAT = ">4sBBHQQQI"
-HEADER_SIZE = 36
-MAGIC = b"RMQB"
-VERSION = 1
-
-
-def _pack_msg(size_bytes: int, seq: int = 0, producer_id: int = 0, run_tag: int = 1) -> bytes:
-    if size_bytes < 64:
-        raise ValueError(f"size_bytes ({size_bytes}) must be >= 64")
-    padding = b"\x00" * (size_bytes - HEADER_SIZE)
-    hdr = struct.pack(HEADER_FORMAT, MAGIC, VERSION, 0, producer_id, seq, 1000, 1000, run_tag)
-    return hdr + padding
-
-
-@pytest.mark.e2e
-class TestWorkloadSizeBoundaries:
-    """Extreme and boundary payload sizes."""
-
-    def test_size_exact_minimum_64_bytes(self) -> None:
-        """Exact minimum allowed size: 64 bytes (36B header + 28B padding)."""
-        msg = _pack_msg(64)
-        assert len(msg) == 64
-        magic, ver, _, _, _, _, _, _ = struct.unpack(HEADER_FORMAT, msg[:HEADER_SIZE])
-        assert magic == MAGIC
-        assert ver == VERSION
-
-    def test_size_63_bytes_rejected(self) -> None:
-        """63 bytes is strictly below 64B minimum and must raise ValueError."""
-        with pytest.raises(ValueError, match=">= 64"):
-            _pack_msg(63)
-
-    def test_size_0_bytes_rejected(self) -> None:
-        """0 bytes payload must raise ValueError."""
-        with pytest.raises(ValueError, match=">= 64"):
-            _pack_msg(0)
-
-    def test_size_header_only_36_bytes_rejected(self) -> None:
-        """36 bytes (header without padding) must raise ValueError."""
-        with pytest.raises(ValueError, match=">= 64"):
-            _pack_msg(36)
-
-    def test_size_65_bytes_minimal_increment(self) -> None:
-        """65 bytes (36B header + 29B padding) is valid."""
-        msg = _pack_msg(65)
-        assert len(msg) == 65
-
-    def test_size_odd_boundary_67_bytes(self) -> None:
-        """Odd boundary payload size 67 bytes is valid."""
-        msg = _pack_msg(67)
-        assert len(msg) == 67
-
-    def test_size_128_bytes_grid_point(self) -> None:
-        """128 bytes grid point is valid."""
-        msg = _pack_msg(128)
-        assert len(msg) == 128
-
-    def test_size_1024_bytes_1kb_standard(self) -> None:
-        """1024 bytes (1 KB) standard size is valid."""
-        msg = _pack_msg(1024)
-        assert len(msg) == 1024
-
-    def test_size_16384_bytes_16kb_grid_point(self) -> None:
-        """16,384 bytes (16 KB) grid point is valid."""
-        msg = _pack_msg(16384)
-        assert len(msg) == 16384
-
-    def test_size_131072_bytes_128kb_grid_point(self) -> None:
-        """131,072 bytes (128 KB) grid point is valid."""
-        msg = _pack_msg(131072)
-        assert len(msg) == 131072
-
-    def test_size_1048576_bytes_1mb_maximum(self) -> None:
-        """1,048,576 bytes (1 MB) extreme upper bound is valid."""
-        msg = _pack_msg(1048576)
-        assert len(msg) == 1048576
-
-    def test_size_large_prime_boundary(self) -> None:
-        """Large prime size payload 65537 bytes is valid."""
-        msg = _pack_msg(65537)
-        assert len(msg) == 65537
-
-    def test_header_unpack_underflow_1_byte(self) -> None:
-        """Unpacking 1 byte raises struct.error or ValueError."""
-        with pytest.raises((struct.error, ValueError)):
-            if len(b"X") < HEADER_SIZE:
-                raise ValueError("Too short")
-            struct.unpack(HEADER_FORMAT, b"X")
-
-    def test_header_unpack_underflow_35_bytes(self) -> None:
-        """Unpacking 35 bytes raises ValueError."""
-        with pytest.raises(ValueError, match="too short"):
-            raw = b"A" * 35
-            if len(raw) < HEADER_SIZE:
-                raise ValueError("Header too short")
-            struct.unpack(HEADER_FORMAT, raw)
+pytestmark = pytest.mark.e2e
 
 
-@pytest.mark.e2e
-class TestInFlightSemaphoreBoundaries:
-    """Zero and extreme in-flight limits."""
-
-    def test_max_inflight_1_strict_sequential(self) -> None:
-        """max_inflight = 1 enforces strict lock-step sequential publishing."""
-        sem = asyncio.Semaphore(1)
-        assert sem.locked() is False
-
-    def test_max_inflight_0_blocks_immediately(self) -> None:
-        """max_inflight = 0 is fully locked initially."""
-        sem = asyncio.Semaphore(0)
-        assert sem.locked() is True
-
-    def test_max_inflight_2000_default(self) -> None:
-        """max_inflight = 2000 default semaphore value."""
-        sem = asyncio.Semaphore(2000)
-        assert sem._value == 2000
-
-    def test_max_inflight_50000_extreme_window(self) -> None:
-        """max_inflight = 50,000 extreme large in-flight cap."""
-        sem = asyncio.Semaphore(50000)
-        assert sem._value == 50000
-
-    def test_confirms_false_ignores_max_inflight(self) -> None:
-        """When confirms=False, in-flight limit is not applied (§2.4)."""
-        confirms = False
-        max_inflight = 10
-        active_semaphore = asyncio.Semaphore(max_inflight) if confirms else None
-        assert active_semaphore is None
-
-    def test_semaphore_exhaustion_blocks(self) -> None:
-        """Acquiring all permits causes next acquire to block."""
-        sem = asyncio.Semaphore(2)
-        sem._value = 0
-        assert sem.locked() is True
+def test_bva_payload_size_exact_minimum_64() -> None:
+    """BVA: Exactly 64 bytes total payload produces 28 bytes padding (valid boundary)."""
+    pad = make_padding(64, seed=1)
+    assert len(pad) == 28
+    enc = encode(pad, 1, 0, 0, 0, 0)
+    assert len(enc) == 64
+    hdr = decode(enc)
+    assert hdr.seq == 0
 
 
-@pytest.mark.e2e
-class TestRateProfileBoundaries:
-    """Extreme rate profile values and corner cases."""
-
-    def test_rate_1_msg_per_sec(self) -> None:
-        """rate_total = 1 msg/s -> slot interval is exactly 1,000,000,000 ns."""
-        rate = 1.0
-        interval_ns = int(1e9 / rate)
-        assert interval_ns == 1_000_000_000
-
-    def test_rate_100000_msg_per_sec(self) -> None:
-        """rate_total = 100,000 msg/s -> slot interval is 10,000 ns."""
-        rate = 100_000.0
-        interval_ns = int(1e9 / rate)
-        assert interval_ns == 10_000
-
-    def test_rate_total_less_than_producers_rejected(self) -> None:
-        """rate_total must be >= producers per validation rule."""
-        rate_total = 1
-        producers = 3
-        with pytest.raises(ValueError, match="must be >= producers"):
-            if rate_total < producers:
-                raise ValueError(f"rate_total ({rate_total}) must be >= producers ({producers})")
-
-    def test_burst_factor_1_no_burst(self) -> None:
-        """Burst factor 1.0 represents steady traffic without increase."""
-        base = 500.0
-        factor = 1.0
-        assert base * factor == 500.0
-
-    def test_burst_factor_10_extreme_burst(self) -> None:
-        """Burst factor 10.0 produces a 10x traffic spike."""
-        base = 1000.0
-        factor = 10.0
-        assert base * factor == 10000.0
-
-    def test_burst_duration_0s_zero_window(self) -> None:
-        """Burst duration 0.0s never triggers burst rate."""
-        duration_s = 0.0
-        at_s = 30.0
-        t_rel = 30.0
-        is_burst = (at_s <= t_rel < at_s + duration_s)
-        assert is_burst is False
-
-    def test_burst_at_s_0_starts_immediately(self) -> None:
-        """Burst at_s = 0 starts immediately at window start."""
-        at_s = 0.0
-        duration_s = 10.0
-        t_rel = 0.5
-        is_burst = (at_s <= t_rel < at_s + duration_s)
-        assert is_burst is True
-
-    def test_rate_scale_fractions(self) -> None:
-        """RATE_SCALE applies precisely: 1000 * 0.35 = 350, 1000 * 0.6 = 600."""
-        assert int(1000 * 0.35) == 350
-        assert int(1000 * 0.60) == 600
-        assert int(1000 * 1.00) == 1000
-
-    def test_pacer_schedule_advancement_precision(self) -> None:
-        """Pacer advances intended time strictly by 1e9 / rate nanoseconds."""
-        rate = 400.0
-        step_ns = int(1e9 / rate)
-        assert step_ns == 2_500_000
+def test_bva_payload_size_below_minimum_63() -> None:
+    """BVA: Exactly 63 bytes (boundary - 1) raises ValueError."""
+    with pytest.raises(ValueError):
+        make_padding(63)
 
 
-@pytest.mark.e2e
-class TestPrefetchBoundaries:
-    """Consumer prefetch boundaries."""
-
-    def test_prefetch_1_strict_serialization(self) -> None:
-        """Prefetch 1 forces consumer to process and ack one message at a time."""
-        prefetch = 1
-        assert prefetch == 1
-
-    def test_prefetch_100_standard(self) -> None:
-        """Prefetch 100 is standard benchmark baseline."""
-        prefetch = 100
-        assert prefetch == 100
-
-    def test_prefetch_65535_max_uint16(self) -> None:
-        """Prefetch 65535 represents max standard AMQP prefetch."""
-        prefetch = 65535
-        assert prefetch == 65535
-
-    def test_prefetch_negative_rejected(self) -> None:
-        """Negative prefetch count is invalid."""
-        with pytest.raises(ValueError):
-            prefetch = -1
-            if prefetch < 0:
-                raise ValueError("prefetch must be >= 0")
+def test_bva_payload_size_zero() -> None:
+    """BVA: Size 0 raises ValueError."""
+    with pytest.raises(ValueError):
+        make_padding(0)
 
 
-@pytest.mark.e2e
-class TestClockOffsetAndIntegerBoundaries:
-    """Extreme timestamps, monotonic deltas, and sequence boundaries."""
+def test_bva_payload_size_negative() -> None:
+    """BVA: Negative size raises ValueError."""
+    with pytest.raises(ValueError):
+        make_padding(-1)
 
-    def test_seq_max_uint64(self) -> None:
-        """Sequence counter up to (2**64 - 1)."""
-        max_seq = (1 << 64) - 1
-        hdr = struct.pack(">Q", max_seq)
-        unpacked = struct.unpack(">Q", hdr)[0]
-        assert unpacked == max_seq
 
-    def test_producer_id_max_uint16(self) -> None:
-        """Producer ID bounded to uint16 (max 65535)."""
-        max_pid = (1 << 16) - 1
-        hdr = struct.pack(">H", max_pid)
-        assert struct.unpack(">H", hdr)[0] == max_pid
+def test_bva_payload_size_1mb() -> None:
+    """BVA: Large payload size 1MB (1,048,576 bytes) round trips correctly."""
+    size = 1024 * 1024
+    pad = make_padding(size, seed=99)
+    assert len(pad) == size - HEADER_SIZE
+    enc = encode(pad, 1234, 1, 999, 100, 100)
+    assert len(enc) == size
+    hdr = decode(enc)
+    assert hdr.run_tag == 1234
 
-    def test_run_tag_max_uint32(self) -> None:
-        """Run tag bounded to uint32 (max 4294967295)."""
-        max_tag = (1 << 32) - 1
-        hdr = struct.pack(">I", max_tag)
-        assert struct.unpack(">I", hdr)[0] == max_tag
 
-    def test_padding_deterministic_seed_generation(self) -> None:
-        """Same seed generates identical deterministic padding bytes."""
-        seed = 42
-        r1 = random.Random(seed).randbytes(64)
-        r2 = random.Random(seed).randbytes(64)
-        assert r1 == r2
+def test_bva_seq_min_zero() -> None:
+    """BVA: seq = 0 (uint64 min) packs and unpacks accurately."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 0, 100, 100)
+    hdr = decode(enc)
+    assert hdr.seq == 0
 
-    def test_monotonic_delta_zero(self) -> None:
-        """Zero latency delta (t_recv == t_send) computes 0.0 ms."""
-        t_send = 1_000_000_000
-        t_recv = 1_000_000_000
-        lat_ms = (t_recv - t_send) / 1e6
-        assert lat_ms == 0.0
 
-    def test_negative_latency_detection(self) -> None:
-        """Negative latency indicates clock synchronization failure and must be detected."""
-        t_send = 2_000_000_000
-        t_recv = 1_000_000_000
-        is_invalid = t_recv < t_send
-        assert is_invalid is True
+def test_bva_seq_one() -> None:
+    """BVA: seq = 1 packs and unpacks accurately."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 1, 100, 100)
+    hdr = decode(enc)
+    assert hdr.seq == 1
 
-    def test_outage_skip_zero_duration(self) -> None:
-        """skip_to with no elapsed time drops 0 slots."""
-        elapsed_slots = 0
-        assert elapsed_slots == 0
 
-    def test_outage_skip_one_hour(self) -> None:
-        """skip_to after 3600 seconds at 1000 msg/s drops 3,600,000 slots."""
-        rate = 1000
-        duration_s = 3600
-        dropped = rate * duration_s
-        assert dropped == 3_600_000
+def test_bva_seq_max_uint64() -> None:
+    """BVA: seq = 2^64 - 1 (uint64 max) packs and unpacks accurately."""
+    max_u64 = (1 << 64) - 1
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, max_u64, 100, 100)
+    hdr = decode(enc)
+    assert hdr.seq == max_u64
+
+
+def test_bva_producer_id_zero() -> None:
+    """BVA: producer_id = 0 (uint16 min)."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 100, 100)
+    hdr = decode(enc)
+    assert hdr.producer_id == 0
+
+
+def test_bva_producer_id_max_uint16() -> None:
+    """BVA: producer_id = 65535 (uint16 max)."""
+    max_u16 = (1 << 16) - 1
+    pad = make_padding(64)
+    enc = encode(pad, 1, max_u16, 10, 100, 100)
+    hdr = decode(enc)
+    assert hdr.producer_id == max_u16
+
+
+def test_bva_run_tag_zero() -> None:
+    """BVA: run_tag = 0 (uint32 min)."""
+    pad = make_padding(64)
+    enc = encode(pad, 0, 0, 10, 100, 100)
+    hdr = decode(enc)
+    assert hdr.run_tag == 0
+
+
+def test_bva_run_tag_max_uint32() -> None:
+    """BVA: run_tag = 2^32 - 1 (uint32 max)."""
+    max_u32 = (1 << 32) - 1
+    pad = make_padding(64)
+    enc = encode(pad, max_u32, 0, 10, 100, 100)
+    hdr = decode(enc)
+    assert hdr.run_tag == max_u32
+
+
+def test_bva_t_send_ns_zero() -> None:
+    """BVA: t_send_ns = 0."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 0, 100)
+    hdr = decode(enc)
+    assert hdr.t_send_ns == 0
+
+
+def test_bva_t_send_ns_max_uint64() -> None:
+    """BVA: t_send_ns = 2^64 - 1."""
+    max_u64 = (1 << 64) - 1
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, max_u64, 100)
+    hdr = decode(enc)
+    assert hdr.t_send_ns == max_u64
+
+
+def test_bva_t_intended_ns_zero() -> None:
+    """BVA: t_intended_ns = 0."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 100, 0)
+    hdr = decode(enc)
+    assert hdr.t_intended_ns == 0
+
+
+def test_bva_t_intended_ns_max_uint64() -> None:
+    """BVA: t_intended_ns = 2^64 - 1."""
+    max_u64 = (1 << 64) - 1
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 100, max_u64)
+    hdr = decode(enc)
+    assert hdr.t_intended_ns == max_u64
+
+
+def test_bva_flags_zero() -> None:
+    """BVA: flags = 0."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 100, 100, flags=0)
+    hdr = decode(enc)
+    assert hdr.flags == 0
+
+
+def test_bva_flags_max_uint8() -> None:
+    """BVA: flags = 255 (uint8 max)."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 10, 100, 100, flags=255)
+    hdr = decode(enc)
+    assert hdr.flags == 255
+
+
+def test_bva_truncation_zero_bytes() -> None:
+    """BVA: Empty bytes raises ValueError."""
+    with pytest.raises(ValueError):
+        decode(b"")
+
+
+def test_bva_truncation_one_byte() -> None:
+    """BVA: Single byte raises ValueError."""
+    with pytest.raises(ValueError):
+        decode(b"\x00")
+
+
+def test_bva_truncation_35_bytes() -> None:
+    """BVA: 35 bytes (HEADER_SIZE - 1) raises ValueError."""
+    with pytest.raises(ValueError):
+        decode(b"A" * 35)
+
+
+def test_bva_corruption_magic_first_byte() -> None:
+    """BVA: Corrupting first byte of magic b'RMQB' raises ValueError."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = b"X" + enc[1:]
+    with pytest.raises(ValueError, match="[Mm]agic"):
+        decode(corrupted)
+
+
+def test_bva_corruption_magic_last_byte() -> None:
+    """BVA: Corrupting 4th byte of magic raises ValueError."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = enc[:3] + b"Z" + enc[4:]
+    with pytest.raises(ValueError, match="[Mm]agic"):
+        decode(corrupted)
+
+
+def test_bva_corruption_version_zero() -> None:
+    """BVA: version = 0 raises ValueError."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = enc[:4] + bytes([0]) + enc[5:]
+    with pytest.raises(ValueError, match="[Vv]ersion"):
+        decode(corrupted)
+
+
+def test_bva_corruption_version_255() -> None:
+    """BVA: version = 255 raises ValueError."""
+    pad = make_padding(64)
+    enc = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = enc[:4] + bytes([255]) + enc[5:]
+    with pytest.raises(ValueError, match="[Vv]ersion"):
+        decode(corrupted)
+
+
+def test_bva_pacer_rate_1_msg_s() -> None:
+    """BVA: Low boundary rate 1 msg/s creates 1-second interval slots."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=1.0), t_zero_ns=t0)
+    slots = pacer.due(t0 + 2_000_000_000)
+    assert len(slots) == 2
+    assert slots[1] - slots[0] == 1_000_000_000
+
+
+def test_bva_pacer_rate_100k_msg_s() -> None:
+    """BVA: High boundary rate 100,000 msg/s creates 10 microsecond interval slots."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=100_000.0), t_zero_ns=t0)
+    # 1 ms = 1,000,000 ns -> 100 slots spaced by 10,000 ns
+    slots = pacer.due(t0 + 1_000_000)
+    assert len(slots) == 100
+    assert slots[1] - slots[0] == 10_000
+
+
+def test_bva_pacer_sub_hertz_rate() -> None:
+    """BVA: Sub-hertz rate 0.5 msg/s creates 2-second interval slots."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=0.5), t_zero_ns=t0)
+    slots = pacer.due(t0 + 4_000_000_000)
+    assert len(slots) == 2
+    assert slots[1] - slots[0] == 2_000_000_000
+
+
+def test_bva_pacer_burst_factor_one() -> None:
+    """BVA: burst_factor = 1.0 results in unchanged rate."""
+    prof = RateProfile(base_rate=500.0, burst_factor=1.0, burst_duration_s=10.0)
+    assert prof.rate_at(5.0) == 500.0
+
+
+def test_bva_pacer_burst_factor_ten() -> None:
+    """BVA: burst_factor = 10.0 increases rate by exactly 10x."""
+    prof = RateProfile(base_rate=100.0, burst_factor=10.0, burst_duration_s=5.0)
+    assert prof.rate_at(2.0) == 1000.0
+
+
+def test_bva_pacer_burst_duration_zero() -> None:
+    """BVA: burst_duration_s = 0.0 never triggers burst rate."""
+    prof = RateProfile(base_rate=100.0, burst_factor=5.0, burst_duration_s=0.0)
+    assert prof.rate_at(0.0) == 100.0
+
+
+def test_bva_pacer_skip_to_exact_one_slot() -> None:
+    """BVA: skip_to over exactly 1 slot drops exactly 1 slot."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=1000.0), t_zero_ns=t0)
+    dropped = pacer.skip_to(t0 + 1_000_000)
+    assert dropped == 1
+
+
+def test_bva_pacer_skip_to_zero_slots() -> None:
+    """BVA: skip_to without advancing time drops 0 slots."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=1000.0), t_zero_ns=t0)
+    dropped = pacer.skip_to(t0)
+    assert dropped == 0
+
+
+def test_bva_pacer_skip_to_large_outage() -> None:
+    """BVA: skip_to over 100s outage at 1000 msg/s drops 100,000 slots."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=1000.0), t_zero_ns=t0)
+    dropped = pacer.skip_to(t0 + 100_000_000_000)
+    assert dropped == 100_000
+
+
+def test_bva_pacer_due_same_timestamp_idempotent() -> None:
+    """BVA: Calling due with the same now_ns twice emits 0 additional slots on second call."""
+    t0 = 1_000_000_000_000
+    pacer = Pacer(profile=RateProfile(base_rate=1000.0), t_zero_ns=t0)
+    s1 = pacer.due(t0 + 5_000_000)
+    assert len(s1) == 5
+    s2 = pacer.due(t0 + 5_000_000)
+    assert len(s2) == 0

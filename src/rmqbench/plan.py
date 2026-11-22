@@ -21,24 +21,33 @@ class RunItem:
 
 
 def build_plan(
-    spec: ExperimentSpec,
+    spec: Any,
     env: Any = None,
     reps: int = 3,
+    seed: int | None = None,
 ) -> list[RunItem]:
-    """Build randomized complete block plan for an experiment specification."""
-    configs = expand_grid(spec)
+    """Build randomized complete block plan for an experiment specification or configs."""
+    if isinstance(spec, list):
+        configs = spec
+        spec_name = configs[0].name if configs and hasattr(configs[0], "name") else "exp"
+        base_seed = seed if seed is not None else 42
+    else:
+        configs = expand_grid(spec)
+        spec_name = spec.name
+        base_seed = seed if seed is not None else spec.seed
+
     items: list[RunItem] = []
 
     for rep in range(1, reps + 1):
-        rng = random.Random(spec.seed + rep)
+        rng = random.Random(base_seed + rep)
         block = list(configs)
         rng.shuffle(block)
         for cfg in block:
-            run_id = f"{spec.name}__{cfg.config_id}__r{rep:02d}"
+            run_id = f"{spec_name}__{cfg.config_id}__r{rep:02d}"
             items.append(
                 RunItem(
                     run_id=run_id,
-                    experiment=spec.name,
+                    experiment=spec_name,
                     config=cfg,
                     rep=rep,
                 )
@@ -71,8 +80,9 @@ def pending_items(plan: list[RunItem], results_dir: Path) -> list[RunItem]:
 
     for item in plan:
         run_dir = base_dir / item.experiment / item.config.config_id / f"rep{item.rep}"
-        complete_file = run_dir / "run_complete.json"
-        if not complete_file.exists():
-            pending.append(item)
+        alt_dir = base_dir / item.run_id
+        if (run_dir / "run_complete.json").exists() or (alt_dir / "run_complete.json").exists():
+            continue
+        pending.append(item)
 
     return pending

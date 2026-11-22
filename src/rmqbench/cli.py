@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import typer
 
 app = typer.Typer(
@@ -38,13 +39,16 @@ def validate_spec_cmd(
 def plan_cmd(
     path: str = typer.Argument(..., help="Path to experiment spec YAML"),
     reps: int = typer.Option(3, "--reps", "-r", help="Number of repetitions"),
+    out: str | None = typer.Option(None, "--out", "-o", help="Output path for plan JSON"),
 ) -> None:
     """Generate and display execution plan for an experiment."""
     from rmqbench.spec import load_spec
-    from rmqbench.plan import build_plan
+    from rmqbench.plan import build_plan, write_plan
 
     spec = load_spec(path)
     plan_items = build_plan(spec, reps=reps)
+    if out:
+        write_plan(plan_items, Path(out))
     typer.echo(f"Plan for {spec.name}: {len(plan_items)} total runs ({reps} reps)")
     for item in plan_items:
         typer.echo(f"  {item.run_id} (rep {item.rep})")

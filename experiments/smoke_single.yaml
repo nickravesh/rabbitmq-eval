@@ -1,0 +1,25 @@
+name: smoke_single
+topology: single
+seed: 42
+reps: 1
+queue:
+  type: classic
+  count: 1
+  home_node: rabbit1
+workload:
+  producers: 1
+  consumers: 1
+  rate_total: 500.0
+  size_bytes: 1024
+  confirms: true
+  persistent: true
+  ack: manual
+  prefetch: 100
+phases:
+  warmup_s: 3.0
+  duration_s: 10.0
+  drain_timeout_s: 30.0
+grid:
+  queue.type:
+    - classic
+    - quorum

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
 from typing import Any
 import pandas as pd
@@ -18,11 +19,15 @@ PERFTEST_ROW_RE = re.compile(
 )
 
 
-def parse_perftest_output(text: str) -> pd.DataFrame:
+def parse_perftest_output(text: str | Path) -> pd.DataFrame:
     """Parse raw console output of pivotalrabbitmq/perf-test into per-second DataFrame."""
+    if isinstance(text, Path):
+        content = text.read_text(encoding="utf-8")
+    else:
+        content = str(text)
     rows: list[dict[str, float]] = []
 
-    for line in text.splitlines():
+    for line in content.splitlines():
         line = line.strip()
         # Skip summary lines or lines without "time:"
         if not line or "total:" in line or "time:" not in line:

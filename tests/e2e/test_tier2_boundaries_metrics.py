@@ -1,353 +1,427 @@
-"""Tier 2: Boundary & Corner Cases — Metrics & Aggregation Boundaries.
-
-Covers:
-- Sample size boundaries for nearest-rank percentiles (0, 1, 49, 50, 99, 100, 499, 500, 1000)
-- Extreme reliability conditions (100% loss, 0% loss, all-unconfirmed, all-nacked, all-unknown)
-- Duplicate explosion and unexpected messages invalidation
-- Out-of-order delivery rules (single vs competing consumers)
-- Sustainability thresholds and majority rules (T1–T9)
-- Repetition aggregation rules (median vs mean A1–A2)
-- Drain timeout flags and exclusion rules (R6–R7)
-- Telemetry flags (client_limited, bench_cpu_saturated, cpu_oversubscribed, etc.)
-"""
+"""Tier 2 Boundary Value Analysis (BVA) for Metrics: Latency, Throughput, Flags, and Recovery."""
 
 from __future__ import annotations
 
-import math
-from pathlib import Path
-from typing import Any
 import numpy as np
+import pandas as pd
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+from rmqbench.metrics.flags import is_valid, run_flags
+from rmqbench.metrics.latency import latency_stats, percentile_nearest_rank
+from rmqbench.metrics.recovery import compute_recovery
+from rmqbench.metrics.reliability import account
+from rmqbench.metrics.throughput import is_config_sustainable, is_sustainable, peak_sustainable
+from rmqbench.spec import SustainSpec
+from tests.fixtures.synthetic_run_builder import (
+    OUTCOME_ACKED,
+    OUTCOME_NACKED,
+    SyntheticRunBuilder,
+)
+
+pytestmark = pytest.mark.e2e
 
 
-def _nearest_rank_p(values: np.ndarray, p: float) -> float | None:
-    """Reference implementation of nearest-rank percentile per §5.0, §5.2."""
-    n = len(values)
-    if n == 0:
-        return None
-    if p == 99.0 and n < 100:
-        return None
-    if p == 99.9 and n < 1000:
-        return None
-    sorted_v = np.sort(values)
-    idx = math.ceil(round((p / 100.0) * n, 9)) - 1
-    return float(sorted_v[idx])
+def test_bva_nearest_rank_p99_99_samples_none() -> None:
+    """BVA: Nearest rank p99 requires N >= 100; N = 99 returns None per §5.2."""
+    vals = np.linspace(1.0, 100.0, 99)
+    assert percentile_nearest_rank(vals, 99.0) is None
 
 
-@pytest.mark.e2e
-class TestPercentileSampleSizeBoundaries:
-    """Sample size thresholds for nearest-rank percentiles (§5.0, L1–L3)."""
-
-    def test_0_samples_all_null(self) -> None:
-        """0 samples: all percentiles are null."""
-        arr = np.array([])
-        assert _nearest_rank_p(arr, 50) is None
-        assert _nearest_rank_p(arr, 95) is None
-        assert _nearest_rank_p(arr, 99) is None
-        assert _nearest_rank_p(arr, 99.9) is None
-
-    def test_1_sample_p50_valid_others_null(self) -> None:
-        """1 sample: p50 is that sample; p99 and p99.9 are null."""
-        arr = np.array([42.5])
-        assert _nearest_rank_p(arr, 50) == 42.5
-        assert _nearest_rank_p(arr, 99) is None
-        assert _nearest_rank_p(arr, 99.9) is None
-
-    def test_49_samples_p99_null(self) -> None:
-        """49 samples: p99 is null (requires N >= 100)."""
-        arr = np.arange(1, 50, dtype=float)
-        assert len(arr) == 49
-        assert _nearest_rank_p(arr, 99) is None
-
-    def test_50_samples_p99_null_l3(self) -> None:
-        """L3: 50 values -> p99 is null."""
-        arr = np.arange(1, 51, dtype=float)
-        assert len(arr) == 50
-        assert _nearest_rank_p(arr, 99) is None
-
-    def test_99_samples_p99_null(self) -> None:
-        """99 samples: p99 is still null (strict boundary < 100)."""
-        arr = np.arange(1, 100, dtype=float)
-        assert len(arr) == 99
-        assert _nearest_rank_p(arr, 99) is None
-
-    def test_100_samples_p99_valid(self) -> None:
-        """100 samples: p99 is non-null and evaluates to value at index 99 (100.0)."""
-        arr = np.arange(1, 101, dtype=float)
-        assert len(arr) == 100
-        p99 = _nearest_rank_p(arr, 99)
-        assert p99 == 99.0
-        assert _nearest_rank_p(arr, 99.9) is None
-
-    def test_499_samples_p999_null(self) -> None:
-        """499 samples: p99.9 is null (requires N >= 1000)."""
-        arr = np.arange(1, 500, dtype=float)
-        assert _nearest_rank_p(arr, 99.9) is None
-
-    def test_500_samples_p999_null_p99_exact_l2(self) -> None:
-        """L2: 500 values -> p99.9 is null; p99 is value at index 495 (495.0)."""
-        arr = np.arange(1, 501, dtype=float)
-        assert _nearest_rank_p(arr, 99.9) is None
-        p99 = _nearest_rank_p(arr, 99)
-        assert p99 == 495.0
-
-    def test_999_samples_p999_null(self) -> None:
-        """999 samples: p99.9 is still null (< 1000)."""
-        arr = np.arange(1, 1000, dtype=float)
-        assert _nearest_rank_p(arr, 99.9) is None
-
-    def test_1000_samples_all_valid_l1(self) -> None:
-        """L1: 1000 values (1..1000) -> p50=500, p95=950, p99=990, p99.9=999, max=1000."""
-        arr = np.arange(1, 1001, dtype=float)
-        assert _nearest_rank_p(arr, 50) == 500.0
-        assert _nearest_rank_p(arr, 95) == 950.0
-        assert _nearest_rank_p(arr, 99) == 990.0
-        assert _nearest_rank_p(arr, 99.9) == 999.0
-        assert _nearest_rank_p(arr, 100) == 1000.0
-
-    def test_l4_lat_co_always_gte_lat_e2e(self) -> None:
-        """L4: lat_co >= lat_e2e for every row, co_p99 >= p99."""
-        t_intended = 1000
-        t_send = 1050
-        t_recv = 1200
-        lat_e2e = t_recv - t_send
-        lat_co = t_recv - t_intended
-        assert lat_co >= lat_e2e
+def test_bva_nearest_rank_p99_100_samples_valid() -> None:
+    """BVA: Nearest rank p99 with N = 100 returns value at index 99 (exact boundary)."""
+    vals = np.linspace(1.0, 100.0, 100)
+    p99 = percentile_nearest_rank(vals, 99.0)
+    assert p99 is not None
+    assert p99 == pytest.approx(vals[98])
 
 
-@pytest.mark.e2e
-class TestExtremeReliabilityConditions:
-    """Extreme reliability bucketing conditions (§5.3, R1–R7)."""
-
-    def test_100_percent_loss(self) -> None:
-        """100% loss run: sent=1000, acked=1000, delivered=0 -> lost=1000, ratio=0.0."""
-        sent = 1000
-        acked = 1000
-        delivered = 0
-        lost = acked - delivered
-        ratio = (acked - lost) / acked
-        assert lost == 1000
-        assert ratio == 0.0
-
-    def test_0_percent_loss(self) -> None:
-        """0% loss run: sent=1000, acked=1000, delivered=1000 -> lost=0, ratio=1.0."""
-        sent = 1000
-        acked = 1000
-        delivered = 1000
-        lost = 0
-        ratio = (acked - lost) / acked
-        assert lost == 0
-        assert ratio == 1.0
-
-    def test_all_unconfirmed_run_r4(self) -> None:
-        """R4: confirms off -> lost=null, lost_unconfirmed_mode=3, ratio=0.97."""
-        sent = 100
-        unconfirmed = 100
-        delivered = 97
-        lost = None
-        lost_unconfirmed = unconfirmed - delivered
-        delivery_ratio = delivered / sent
-        assert lost is None
-        assert lost_unconfirmed == 3
-        assert delivery_ratio == 0.97
-
-    def test_all_nacked_undelivered_r3(self) -> None:
-        """R3: 5 NACKED undelivered + 1 NACKED delivered."""
-        nacked_undelivered = 5
-        nack_but_delivered = 1
-        assert nacked_undelivered == 5
-        assert nack_but_delivered == 1
-
-    def test_all_unknown_never_lost_r2(self) -> None:
-        """Unknown outcomes: 3 delivered, 7 undelivered -> lost is NOT incremented."""
-        unknown = 10
-        unknown_delivered = 3
-        unknown_undelivered = 7
-        lost = 0
-        assert unknown_delivered + unknown_undelivered == unknown
-        assert lost == 0
-
-    def test_duplicate_explosion_calculation(self) -> None:
-        """1 message delivered 1000 times -> duplicates=999, dup_messages=1."""
-        count = 1000
-        duplicates = max(0, count - 1)
-        dup_messages = 1 if count >= 2 else 0
-        assert duplicates == 999
-        assert dup_messages == 1
-
-    def test_unexpected_message_invalidates_run_r7(self) -> None:
-        """R7: unexpected > 0 invalidates the run (valid=False)."""
-        unexpected = 1
-        is_valid = (unexpected == 0)
-        assert is_valid is False
-
-    def test_out_of_order_single_consumer_r5(self) -> None:
-        """R5: Single consumer, delivery seq [0, 1, 3, 2, 4] -> out_of_order = 1."""
-        seqs = [0, 1, 3, 2, 4]
-        max_seen = -1
-        out_of_order = 0
-        for s in seqs:
-            if s < max_seen:
-                out_of_order += 1
-            else:
-                max_seen = s
-        assert out_of_order == 1
-
-    def test_out_of_order_multiple_consumers_is_null_r5(self) -> None:
-        """R5: With two consumers on the queue, out_of_order is null (§5.3)."""
-        consumers_on_queue = 2
-        out_of_order = None if consumers_on_queue > 1 else 0
-        assert out_of_order is None
-
-    def test_drain_timeout_sets_null_lost_r6(self) -> None:
-        """R6: When drain_status = timeout, lost=null, delivery_ratio=null, flag drain_incomplete."""
-        drain_status = "timeout"
-        lost = None if drain_status == "timeout" else 0
-        delivery_ratio = None if drain_status == "timeout" else 1.0
-        flags = ["drain_incomplete"] if drain_status == "timeout" else []
-        assert lost is None
-        assert delivery_ratio is None
-        assert "drain_incomplete" in flags
+def test_bva_nearest_rank_p99_101_samples() -> None:
+    """BVA: Nearest rank p99 with N = 101 returns value at ceil(0.99*101) = 100."""
+    vals = np.linspace(1.0, 100.0, 101)
+    p99 = percentile_nearest_rank(vals, 99.0)
+    assert p99 is not None
+    assert p99 == pytest.approx(vals[99])
 
 
-@pytest.mark.e2e
-class TestThroughputSustainabilityRules:
-    """Sustainability 5 conditions and majority voting (§5.1, T2–T9)."""
-
-    def test_t4_depth_growth_boundary(self) -> None:
-        """T4: Depth growth of 1500 over 60s exceeds allowed 0.02 * 1000 * 60 = 1200 -> not sustainable."""
-        offered = 1000.0
-        duration_s = 60.0
-        allowed_growth = 0.02 * offered * duration_s
-        actual_growth = 1500
-        assert actual_growth > allowed_growth
-
-    def test_t5_error_ratio_boundary(self) -> None:
-        """T5: Error ratio 0.2% (0.002) exceeds max allowed 0.1% (0.001) -> not sustainable."""
-        error_ratio = 0.002
-        max_error = 0.001
-        assert error_ratio > max_error
-
-    def test_t6_majority_voting_strict_inequality(self) -> None:
-        """T6: 2 out of 4 (50%) is NOT > 0.5 -> not sustainable; 2 out of 3 is > 0.5 -> sustainable."""
-        reps_4 = [True, True, False, False]
-        reps_3 = [True, True, False]
-        reps_5 = [True, False, False, False, False]
-
-        def config_sustainable(reps: list[bool], majority: float = 0.5) -> bool:
-            return (sum(reps) / len(reps)) > majority
-
-        assert config_sustainable(reps_3) is True
-        assert config_sustainable(reps_4) is False
-        assert config_sustainable(reps_5) is False
-
-    def test_t7_peak_sustainable_knee_found(self) -> None:
-        """T7: Series [500, 1000, 2000, 4000], sustainable [T, T, T, F] -> peak=2000, knee_found=True."""
-        rates = [500, 1000, 2000, 4000]
-        sustainable = [True, True, True, False]
-
-        peak = None
-        first_failing = None
-        knee_found = False
-
-        for r, s in zip(rates, sustainable):
-            if s:
-                peak = r
-            else:
-                first_failing = r
-                knee_found = True
-                break
-
-        assert peak == 2000
-        assert first_failing == 4000
-        assert knee_found is True
-
-    def test_t8_scan_stops_at_first_failure(self) -> None:
-        """T8: Sustainable [T, F, T, F] -> peak=500 (scan stops at the first failure)."""
-        rates = [500, 1000, 2000, 4000]
-        sustainable = [True, False, True, False]
-
-        peak = None
-        for r, s in zip(rates, sustainable):
-            if s:
-                peak = r
-            else:
-                break
-
-        assert peak == 500
-
-    def test_t9_all_pass_or_lowest_fails(self) -> None:
-        """T9: [T, T, T, T] -> peak=4000, knee_found=False; [F, T, T, T] -> peak=None."""
-        rates = [500, 1000, 2000, 4000]
-        peak_all = rates[-1]
-        assert peak_all == 4000
-        peak_lowest_fail = None
-        assert peak_lowest_fail is None
+def test_bva_nearest_rank_p999_999_samples_none() -> None:
+    """BVA: Nearest rank p99.9 requires N >= 1000; N = 999 returns None."""
+    vals = np.linspace(1.0, 100.0, 999)
+    assert percentile_nearest_rank(vals, 99.9) is None
 
 
-@pytest.mark.e2e
-class TestRepetitionAggregationAndFlags:
-    """Median aggregation, invalid rep handling, and telemetry flags (§5.2, §5.6, A1–A2, FL1–FL4)."""
+def test_bva_nearest_rank_p999_1000_samples_valid() -> None:
+    """BVA: Nearest rank p99.9 with N = 1000 returns value at index 998."""
+    vals = np.arange(1.0, 1001.0)
+    p999 = percentile_nearest_rank(vals, 99.9)
+    assert p999 is not None
+    assert p999 == 999.0
 
-    def test_a1_median_percentile_across_reps(self) -> None:
-        """A1: Three reps with p99 = [10, 1000, 12] ms -> config p99 = 12 (median), NOT 340.7."""
-        p99_reps = [10.0, 1000.0, 12.0]
-        config_p99 = float(np.median(p99_reps))
-        mean_p99 = float(np.mean(p99_reps))
-        assert config_p99 == 12.0
-        assert config_p99 != mean_p99
 
-    def test_a2_invalid_rep_excluded_from_aggregates(self) -> None:
-        """A2: One invalid rep among 3 -> n_reps=3, n_valid=2; aggregates use only valid reps."""
-        rep_results = [
-            {"p99": 10.0, "valid": True},
-            {"p99": 999.0, "valid": False},
-            {"p99": 14.0, "valid": True},
-        ]
-        valid_p99s = [r["p99"] for r in rep_results if r["valid"]]
-        assert len(valid_p99s) == 2
-        assert float(np.median(valid_p99s)) == 12.0
+def test_bva_nearest_rank_empty_array() -> None:
+    """BVA: Empty array returns None across all percentiles."""
+    assert percentile_nearest_rank([], 50.0) is None
+    assert percentile_nearest_rank([], 99.0) is None
 
-    def test_fl1_client_limited_cpu_85_threshold(self) -> None:
-        """FL1: Worker mean cpu_pct >= 85 -> client_limited flag raised."""
-        worker_cpu = 87.5
-        is_client_limited = worker_cpu >= 85.0
-        assert is_client_limited is True
 
-    def test_fl2_broker_limited_distinction_not_client_limited(self) -> None:
-        """FL2: pacer_lag >= 50ms in 30% of bins but inflight at cap -> NOT client_limited (broker-limited)."""
-        pacer_lag_high = True
-        inflight_at_cap = True  # Semaphore bounded by broker confirm speed
-        is_client_limited = pacer_lag_high and not inflight_at_cap
-        assert is_client_limited is False
+def test_bva_nearest_rank_single_sample_p50() -> None:
+    """BVA: Single sample p50 returns that sample."""
+    assert percentile_nearest_rank([42.0], 50.0) == 42.0
 
-    def test_fl3_client_limited_lag_below_cap(self) -> None:
-        """FL3: pacer_lag >= 50ms in >10% of bins while inflight far below cap -> client_limited."""
-        pacer_lag_high = True
-        inflight_far_below_cap = True
-        is_client_limited = pacer_lag_high and inflight_far_below_cap
-        assert is_client_limited is True
 
-    def test_bench_cpu_saturated_flag(self) -> None:
-        """bench_cpu_saturated raised when container cpu_pct >= 0.9 * BENCH_CPUS * 100 in >20% bins."""
-        bench_cpus = 3.0
-        threshold = 0.9 * bench_cpus * 100  # 270%
-        cpu_usage = 285.0
-        is_saturated = cpu_usage >= threshold
-        assert is_saturated is True
+def test_bva_nearest_rank_two_samples_p50() -> None:
+    """BVA: Two samples [10, 20] p50 returns 10.0 (ceil(0.5*2) = 1)."""
+    assert percentile_nearest_rank([10.0, 20.0], 50.0) == 10.0
 
-    def test_cpu_oversubscribed_warning_flag(self) -> None:
-        """cpu_oversubscribed warning when producers + consumers + 1 > BENCH_CPUS."""
-        producers = 3
-        consumers = 3
-        bench_cpus = 3.0
-        is_oversubscribed = (producers + consumers + 1) > bench_cpus
-        assert is_oversubscribed is True
 
-    def test_returned_messages_invalidates_run(self) -> None:
-        """returned > 0 causes returned_messages flag and invalidates run."""
-        returned = 5
-        is_valid = (returned == 0)
-        assert is_valid is False
+def test_bva_coordinated_omission_zero_lag() -> None:
+    """BVA: Zero scheduling lag results in lat_co == lat_e2e."""
+    b = SyntheticRunBuilder()
+    t0 = 1_000_000_000_000
+    for i in range(100):
+        t_send = t0 + i * 1_000_000
+        b.add_pub_row(seq=i, t_intended_ns=t_send, t_send_ns=t_send, outcome=OUTCOME_ACKED)
+        b.add_deliv_row(seq=i, t_send_ns=t_send, t_recv_ns=t_send + 5_000_000)
+
+    stats = latency_stats(b.build())
+    assert stats["co_p99"] == pytest.approx(stats["p99"])
+
+
+def test_bva_coordinated_omission_positive_lag() -> None:
+    """BVA: Positive scheduling lag results in lat_co > lat_e2e."""
+    b = SyntheticRunBuilder()
+    t0 = 1_000_000_000_000
+    for i in range(100):
+        t_intended = t0 + i * 1_000_000
+        t_send = t_intended + 5_000_000  # 5ms lag
+        b.add_pub_row(seq=i, t_intended_ns=t_intended, t_send_ns=t_send, outcome=OUTCOME_ACKED)
+        b.add_deliv_row(seq=i, t_send_ns=t_send, t_recv_ns=t_send + 5_000_000)
+
+    stats = latency_stats(b.build())
+    assert stats["co_p99"] > stats["p99"]
+
+
+def test_bva_sustainability_consumed_ratio_949() -> None:
+    """BVA: Consumed ratio 0.949 (< 0.95 threshold) is not sustainable."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(10000):
+        t = t0 + int(i * 1e6)
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        if i < 9490:  # 94.9%
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert not sust
+    assert details["cond1_ratio"] is False
+
+
+def test_bva_sustainability_consumed_ratio_950() -> None:
+    """BVA: Consumed ratio exactly 0.950 meets threshold."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(10000):
+        t = t0 + int(i * 1e6)
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        if i < 9500:  # exactly 95.0%
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert sust
+    assert details["cond1_ratio"] is True
+
+
+def test_bva_sustainability_consumed_ratio_951() -> None:
+    """BVA: Consumed ratio 0.951 meets threshold."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(10000):
+        t = t0 + int(i * 1e6)
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        if i < 9510:  # 95.1%
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert sust
+    assert details["cond1_ratio"] is True
+
+
+def test_bva_sustainability_depth_growth_exact_boundary() -> None:
+    """BVA: Queue depth growth exactly 0.02 * offered * duration is sustainable."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=60.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(60000):
+        t = t0 + int(i * 1e6)
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        if i < 58000:
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+
+    # Allowed depth growth: 0.02 * 1000 * 60 = 1200
+    for s in range(60):
+        depth = 0.0 if s < 3 else (1200.0 if s >= 57 else 600.0)
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=depth)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert sust
+    assert bool(details["cond2_depth"]) is True
+
+
+def test_bva_sustainability_depth_growth_exceeded() -> None:
+    """BVA: Queue depth growth exceeding allowed growth fails condition 2."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=60.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(60000):
+        t = t0 + int(i * 1e6)
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        if i < 58000:
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+
+    for s in range(60):
+        depth = 0.0 if s < 3 else (1201.0 if s >= 57 else 600.0)
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=depth)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert not sust
+    assert bool(details["cond2_depth"]) is False
+
+
+def test_bva_sustainability_p99_latency_1000ms() -> None:
+    """BVA: p99 latency exactly 1000.0 ms is sustainable."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(1000):
+        t = t0 + i * 10_000_000
+        # 1000 ms latency
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert sust
+    assert details["cond3_lat"] is True
+
+
+def test_bva_sustainability_p99_latency_1001ms() -> None:
+    """BVA: p99 latency 1001.0 ms (> 1000.0 ms) fails condition 3."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(1000):
+        t = t0 + i * 10_000_000
+        # 1001 ms latency
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
+        b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_001_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert not sust
+    assert details["cond3_lat"] is False
+
+
+def test_bva_sustainability_error_ratio_point_zero_zero_one() -> None:
+    """BVA: Error ratio exactly 0.0010 (10/10000) is sustainable."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(10000):
+        t = t0 + int(i * 1e6)
+        outcome = OUTCOME_NACKED if i < 10 else OUTCOME_ACKED
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=outcome)
+        if outcome == OUTCOME_ACKED:
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert sust
+    assert details["cond4_error"] is True
+
+
+def test_bva_sustainability_error_ratio_exceeded() -> None:
+    """BVA: Error ratio 0.0011 (11/10000) exceeds threshold."""
+    b = SyntheticRunBuilder()
+    b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for i in range(10000):
+        t = t0 + int(i * 1e6)
+        outcome = OUTCOME_NACKED if i < 11 else OUTCOME_ACKED
+        b.add_pub_row(seq=i, t_send_ns=t, outcome=outcome)
+        if outcome == OUTCOME_ACKED:
+            b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000)
+    for s in range(10):
+        b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
+
+    sust, details = is_sustainable(b.build(), SustainSpec())
+    assert not sust
+    assert details["cond4_error"] is False
+
+
+def test_bva_config_sustainable_2_of_3() -> None:
+    """BVA: 2 of 3 reps sustainable (66.7% > 50%) -> config sustainable."""
+    assert is_config_sustainable([True, True, False]) is True
+
+
+def test_bva_config_sustainable_2_of_4_false() -> None:
+    """BVA: 2 of 4 reps sustainable (50.0% not strictly > 50%) -> False."""
+    assert is_config_sustainable([True, True, False, False]) is False
+
+
+def test_bva_config_sustainable_1_of_2_false() -> None:
+    """BVA: 1 of 2 reps sustainable (50.0%) -> False."""
+    assert is_config_sustainable([True, False]) is False
+
+
+def test_bva_config_sustainable_3_of_5() -> None:
+    """BVA: 3 of 5 reps sustainable (60.0% > 50%) -> True."""
+    assert is_config_sustainable([True, True, True, False, False]) is True
+
+
+def test_bva_flags_cpu_84_9_not_client_limited() -> None:
+    """BVA: Producer mean CPU = 84.9% (< 85%) does not flag client_limited."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(10):
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", cpu_pct=84.9)
+    flags = run_flags(b.build())
+    assert "client_limited" not in flags
+
+
+def test_bva_flags_cpu_85_0_client_limited() -> None:
+    """BVA: Producer mean CPU = 85.0% (exact boundary) flags client_limited."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(10):
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", cpu_pct=85.0)
+    flags = run_flags(b.build())
+    assert "client_limited" in flags
+
+
+def test_bva_flags_pacer_lag_19_pct_bins() -> None:
+    """BVA: Pacer lag >= 50ms in 19% of bins (< 20%) does not flag client_limited."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=100.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(100):
+        lag = 60.0 if s < 19 else 1.0
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=10.0)
+    flags = run_flags(b.build())
+    assert "client_limited" not in flags
+
+
+def test_bva_flags_pacer_lag_20_pct_bins() -> None:
+    """BVA: Pacer lag >= 50ms in exactly 20% of bins flags client_limited (low inflight)."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=100.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(100):
+        lag = 60.0 if s < 20 else 1.0
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=10.0)
+    flags = run_flags(b.build())
+    assert "client_limited" in flags
+
+
+def test_bva_flags_pacer_lag_full_inflight_broker_limited() -> None:
+    """BVA: Pacer lag with capped inflight (>= 0.9 * max) is broker-limited, not client-limited."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=100.0)
+    b.meta["spec"]["workload"]["max_inflight"] = 500
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(100):
+        lag = 60.0 if s < 30 else 1.0
+        inflight = 450.0 if s < 30 else 50.0  # 450 == 0.9 * 500
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=inflight)
+    flags = run_flags(b.build())
+    assert "client_limited" not in flags
+
+
+def test_bva_flags_pacer_lag_low_inflight_89_pct() -> None:
+    """BVA: Inflight at 89% cap (< 0.9 * max) during lag flags client_limited."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=100.0)
+    b.meta["spec"]["workload"]["max_inflight"] = 500
+    t0 = b.meta["t_marks"]["t0_ns"]
+    for s in range(100):
+        lag = 60.0 if s < 30 else 1.0
+        inflight = 445.0 if s < 30 else 50.0  # 445 < 450
+        b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=inflight)
+    flags = run_flags(b.build())
+    assert "client_limited" in flags
+
+
+def test_bva_flags_bench_cpu_95_pct() -> None:
+    """BVA: Worker CPU reaching 95% triggers bench_cpu_saturated flag."""
+    b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=10.0)
+    t0 = b.meta["t_marks"]["t0_ns"]
+    b.add_worker_stat(t_ns=t0, role="producer", cpu_pct=95.0)
+    flags = run_flags(b.build())
+    assert "bench_cpu_saturated" in flags
+
+
+def test_bva_flags_sampler_gap_5_seconds() -> None:
+    """BVA: Sampler inter-sample gap of 5.0 seconds is allowed."""
+    b = SyntheticRunBuilder()
+    t0 = 1_000_000_000_000
+    b.add_queue_sample(t_ns=t0)
+    b.add_queue_sample(t_ns=t0 + int(5.0 * 1e9))
+    flags = run_flags(b.build())
+    assert "sampler_gaps" not in flags
+
+
+def test_bva_flags_sampler_gap_5_point_1_seconds() -> None:
+    """BVA: Sampler gap of 5.1 seconds (> 5.0s) triggers sampler_gaps flag."""
+    b = SyntheticRunBuilder()
+    t0 = 1_000_000_000_000
+    b.add_queue_sample(t_ns=t0)
+    b.add_queue_sample(t_ns=t0 + int(5.1 * 1e9))
+    flags = run_flags(b.build())
+    assert "sampler_gaps" in flags
+
+
+def test_bva_recovery_run_without_fault_none() -> None:
+    """BVA: compute_recovery on clean run without fault returns None."""
+    b = SyntheticRunBuilder()
+    b.meta["spec"].pop("fault", None)
+    b.meta["t_marks"].pop("t_fault_ns", None)
+    rec = compute_recovery(b.build())
+    assert rec is None
+
+
+def test_bva_recovery_sub_threshold_gap_ignored() -> None:
+    """BVA: Gap < G is ignored, returning fault_invisible = true."""
+    b = SyntheticRunBuilder()
+    t0 = 1_000_000_000_000
+    t_f_ns = t0 + int(10.0 * 1e9)
+    b.set_workload(rate_total=100.0, duration_s=20.0)
+    b.meta["t_marks"]["t_fault_ns"] = t_f_ns
+
+    # Gap of 0.2s (< 0.5s)
+    seq = 0
+    t_curr = t0
+    while t_curr < t0 + int(20.0 * 1e9):
+        if t_curr >= t_f_ns and t_curr < t_f_ns + int(0.2 * 1e9):
+            t_curr = t_f_ns + int(0.2 * 1e9)
+            continue
+        b.add_pub_row(seq=seq, t_send_ns=t_curr, t_confirm_ns=t_curr + 1_000_000, outcome=OUTCOME_ACKED)
+        b.add_deliv_row(seq=seq, t_send_ns=t_curr, t_recv_ns=t_curr + 1_000_000)
+        seq += 1
+        t_curr += 10_000_000  # 10 ms step
+
+    rec = compute_recovery(b.build())
+    assert rec is not None
+    assert rec["outage_s"] == 0.0 or rec["fault_invisible"] is True

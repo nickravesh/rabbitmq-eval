@@ -126,8 +126,8 @@ def load_run(run_dir: Path | str) -> RunData:
             meta = json.load(f)
     run_id = meta.get("run_id", p.name)
 
-    # 2. events-*.jsonl
-    event_files = sorted(p.glob("events-*.jsonl"))
+    # 2. events-*.jsonl or events*.jsonl
+    event_files = sorted(p.glob("events*.jsonl"))
     event_records: list[dict[str, Any]] = []
     for ef in event_files:
         with ef.open("r", encoding="utf-8") as f:
@@ -144,16 +144,16 @@ def load_run(run_dir: Path | str) -> RunData:
     else:
         events_df = _empty_events_df()
 
-    # 3. producer-*.parquet
-    pub_files = sorted(p.glob("producer-*.parquet"))
+    # 3. producer-*.parquet or publishes/*.parquet
+    pub_files = sorted(p.glob("producer*.parquet")) or sorted(p.glob("publishes/*.parquet"))
     if pub_files:
         pub_dfs = [pd.read_parquet(pf) for pf in pub_files]
         pub_df = pd.concat(pub_dfs, ignore_index=True)
     else:
         pub_df = _empty_pub_df()
 
-    # 4. consumer-*.parquet
-    deliv_files = sorted(p.glob("consumer-*.parquet"))
+    # 4. consumer-*.parquet or deliveries/*.parquet
+    deliv_files = sorted(p.glob("consumer*.parquet")) or sorted(p.glob("deliveries/*.parquet"))
     if deliv_files:
         deliv_dfs = [pd.read_parquet(df) for df in deliv_files]
         deliv_df = pd.concat(deliv_dfs, ignore_index=True)

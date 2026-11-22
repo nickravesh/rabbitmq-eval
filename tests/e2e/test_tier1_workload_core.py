@@ -1,286 +1,216 @@
-"""Tier 1: Feature Coverage — Features 5–8 (Declarative Provisioner, Codec, Pacer, Link, Confirms).
-
-Specifications:
-- implementation-plan.md §2.3 (Message schema)
-- implementation-plan.md §2.4 (Topology, confirms flow, link reconnect)
-- implementation-plan.md §2.6 (workload/codec.py, pacing.py, link.py)
-- implementation-plan.md §7.1 (K1–K3, P1–P3, FL2–FL3)
-- implementation-plan.md §7.6 (Traps: coordinated omission, no publish retry)
-"""
+"""Tier 1 E2E tests for Features 5–8: Binary Codec, Pacer, Link, and Topology Provisioner."""
 
 from __future__ import annotations
 
-import asyncio
-import struct
-import zlib
-from pathlib import Path
-from typing import Any
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+from rmqbench.environment import BrokerEnvironment
+from rmqbench.workload.codec import (
+    HEADER,
+    HEADER_SIZE,
+    MAGIC,
+    VERSION,
+    Header,
+    decode,
+    encode,
+    make_padding,
+    run_tag_of,
+)
+from rmqbench.workload.link import AmqpLink
+from rmqbench.workload.pacing import Pacer, RateProfile
 
-# Reference codec constants per §2.3
-MAGIC = b"RMQB"
-VERSION = 1
-HEADER_FORMAT = ">4sBBHQQQI"
-HEADER_SIZE = 36
+pytestmark = pytest.mark.e2e
 
 
-def _encode_header_ref(
-    padding: bytes,
-    run_tag: int,
-    producer_id: int,
-    seq: int,
-    t_send_ns: int,
-    t_intended_ns: int,
-) -> bytes:
-    hdr = struct.pack(
-        HEADER_FORMAT,
-        MAGIC,
-        VERSION,
-        0,  # flags reserved
-        producer_id,
-        seq,
-        t_send_ns,
-        t_intended_ns,
-        run_tag,
+def test_codec_constants() -> None:
+    """Feature 5: Codec structure constants match §2.3."""
+    assert HEADER_SIZE == 36
+    assert HEADER.size == 36
+    assert MAGIC == b"RMQB"
+    assert VERSION == 1
+
+
+def test_codec_make_padding_deterministic() -> None:
+    """Feature 5: Identical seed produces bit-identical padding."""
+    p1 = make_padding(128, seed=42)
+    p2 = make_padding(128, seed=42)
+    assert p1 == p2
+    assert len(p1) == 128 - 36
+
+
+def test_codec_make_padding_distinct_seeds() -> None:
+    """Feature 5: Different seeds produce distinct padding bytes."""
+    p1 = make_padding(128, seed=1)
+    p2 = make_padding(128, seed=2)
+    assert p1 != p2
+
+
+def test_codec_make_padding_size_boundary() -> None:
+    """Feature 5: Exactly 64 bytes total payload produces 28 bytes padding."""
+    pad = make_padding(64, seed=10)
+    assert len(pad) == 28
+
+
+def test_codec_make_padding_below_minimum_raises() -> None:
+    """Feature 5: Size < 64 bytes raises ValueError per §2.3."""
+    with pytest.raises(ValueError, match="64"):
+        make_padding(63, seed=1)
+    with pytest.raises(ValueError):
+        make_padding(0, seed=1)
+
+
+def test_codec_encode_decode_roundtrip() -> None:
+    """Feature 5: Full encode/decode round trip preserves all header fields."""
+    padding = make_padding(100, seed=7)
+    tag = run_tag_of("exp__cfg1__r01")
+    encoded = encode(
+        padding=padding,
+        run_tag=tag,
+        producer_id=3,
+        seq=1042,
+        t_send_ns=1_000_000_100,
+        t_intended_ns=1_000_000_000,
+        flags=0,
     )
-    return hdr + padding
+    assert len(encoded) == 100
+
+    hdr = decode(encoded)
+    assert isinstance(hdr, Header)
+    assert hdr.magic == MAGIC
+    assert hdr.version == VERSION
+    assert hdr.producer_id == 3
+    assert hdr.seq == 1042
+    assert hdr.t_send_ns == 1_000_000_100
+    assert hdr.t_intended_ns == 1_000_000_000
+    assert hdr.run_tag == tag
 
 
-def _decode_header_ref(body: bytes) -> tuple[int, int, int, int, int]:
-    if len(body) < HEADER_SIZE:
-        raise ValueError(f"Body too short: {len(body)} < {HEADER_SIZE}")
-    magic, ver, flags, producer_id, seq, t_send_ns, t_intended_ns, run_tag = struct.unpack(
-        HEADER_FORMAT, body[:HEADER_SIZE]
+def test_codec_decode_short_body_raises() -> None:
+    """Feature 5: Decoding < 36 bytes raises ValueError."""
+    with pytest.raises(ValueError, match="[Ss]hort|length"):
+        decode(b"short_bytes")
+
+
+def test_codec_decode_bad_magic_raises() -> None:
+    """Feature 5: Decoding header with corrupted magic raises ValueError."""
+    pad = make_padding(64, seed=1)
+    valid = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = b"FAIL" + valid[4:]
+    with pytest.raises(ValueError, match="[Mm]agic"):
+        decode(corrupted)
+
+
+def test_codec_decode_bad_version_raises() -> None:
+    """Feature 5: Decoding header with unsupported version raises ValueError."""
+    pad = make_padding(64, seed=1)
+    valid = encode(pad, 1, 0, 1, 100, 100)
+    corrupted = valid[:4] + bytes([99]) + valid[5:]
+    with pytest.raises(ValueError, match="[Vv]ersion"):
+        decode(corrupted)
+
+
+def test_codec_run_tag_of_deterministic() -> None:
+    """Feature 5: run_tag_of produces consistent uint32 hash from run_id."""
+    tag1 = run_tag_of("smoke_single__c1__r01")
+    tag2 = run_tag_of("smoke_single__c1__r01")
+    assert isinstance(tag1, int)
+    assert 0 <= tag1 <= 0xFFFFFFFF
+    assert tag1 == tag2
+
+
+def test_codec_run_tag_of_different_runs() -> None:
+    """Feature 5: run_tag_of differentiates distinct run identifiers."""
+    tag1 = run_tag_of("run_alpha")
+    tag2 = run_tag_of("run_beta")
+    assert tag1 != tag2
+
+
+def test_pacer_rate_profile_steady_rate() -> None:
+    """Feature 6: Steady RateProfile maintains constant rate across time."""
+    prof = RateProfile(base_rate=500.0)
+    assert prof.rate_at(0.0) == 500.0
+    assert prof.rate_at(10.0) == 500.0
+    assert prof.rate_at(60.0) == 500.0
+
+
+def test_pacer_rate_profile_burst() -> None:
+    """Feature 6: Burst RateProfile correctly transitions during burst interval."""
+    prof = RateProfile(
+        base_rate=200.0,
+        burst_factor=3.0,
+        burst_at_s=10.0,
+        burst_duration_s=5.0,
+        warmup_s=0.0,
     )
-    if magic != MAGIC:
-        raise ValueError(f"Bad magic: {magic!r}")
-    if ver != VERSION:
-        raise ValueError(f"Unsupported version: {ver}")
-    return run_tag, producer_id, seq, t_send_ns, t_intended_ns
+    assert prof.rate_at(5.0) == 200.0
+    assert prof.rate_at(10.0) == 600.0
+    assert prof.rate_at(14.999) == 600.0
+    assert prof.rate_at(15.0) == 200.0
 
 
-@pytest.mark.e2e
-class TestFeature5DeclarativeTopologyProvisioner:
-    """Feature 5: Declarative Topology Provisioner (§2.4, §2.6)."""
+def test_pacer_due_spacing_exact() -> None:
+    """Feature 6: Pacer calculates intended release times spaced by 1/rate."""
+    t0 = 1_000_000_000_000
+    prof = RateProfile(base_rate=1000.0)
+    pacer = Pacer(profile=prof, t_zero_ns=t0)
 
-    def test_topology_naming_conventions(self) -> None:
-        """Verify exchange name is bench.x (direct, durable) and queues are bench.q.i."""
-        exchange_name = "bench.x"
-        assert exchange_name == "bench.x"
-        queue_names = [f"bench.q.{i}" for i in range(3)]
-        assert queue_names == ["bench.q.0", "bench.q.1", "bench.q.2"]
-
-    def test_classic_queue_arguments(self) -> None:
-        """Classic queue arguments must be exactly {'x-queue-type': 'classic'}."""
-        args = {"x-queue-type": "classic"}
-        assert args["x-queue-type"] == "classic"
-
-    def test_quorum_queue_arguments_single(self) -> None:
-        """Quorum queue arguments for single node."""
-        args = {
-            "x-queue-type": "quorum",
-            "x-delivery-limit": 20,
-            "x-quorum-initial-group-size": 1,
-            "x-queue-leader-locator": "client-local",
-        }
-        assert args["x-queue-type"] == "quorum"
-        assert args["x-delivery-limit"] == 20
-        assert args["x-quorum-initial-group-size"] == 1
-        assert args["x-queue-leader-locator"] == "client-local"
-
-    def test_quorum_queue_arguments_cluster3(self) -> None:
-        """Quorum queue arguments for cluster3 must request initial group size 3."""
-        args = {
-            "x-queue-type": "quorum",
-            "x-delivery-limit": 20,
-            "x-quorum-initial-group-size": 3,
-            "x-queue-leader-locator": "client-local",
-        }
-        assert args["x-quorum-initial-group-size"] == 3
-
-    def test_producer_consumer_queue_partitioning(self) -> None:
-        """Producer p -> bench.q.(p mod N); Consumer c -> bench.q.(c mod N)."""
-        n_queues = 2
-        p_targets = [f"bench.q.{p % n_queues}" for p in range(4)]
-        c_targets = [f"bench.q.{c % n_queues}" for c in range(4)]
-        assert p_targets == ["bench.q.0", "bench.q.1", "bench.q.0", "bench.q.1"]
-        assert c_targets == ["bench.q.0", "bench.q.1", "bench.q.0", "bench.q.1"]
-
-    def test_topology_mismatch_verification_logic(self) -> None:
-        """Verification must detect mismatch when quorum members < 3 on cluster3."""
-        quorum_members = ["rabbit@rabbit1", "rabbit@rabbit2"]
-        # Cluster requires 3 members
-        is_mismatch = len(quorum_members) != 3
-        assert is_mismatch is True
+    # 5 ms elapsed at 1000 msg/s -> 5 slots spaced by 1_000_000 ns
+    slots = pacer.due(t0 + 5_000_000)
+    assert len(slots) == 5
+    for i in range(1, len(slots)):
+        assert slots[i] - slots[i - 1] == 1_000_000
 
 
-@pytest.mark.e2e
-class TestFeature6BinaryHeaderCodecAndPadding:
-    """Feature 6: Binary Header Codec & Deterministic Padding (§2.3, §7.1 K1–K3)."""
+def test_pacer_skip_to_outage_drops_slots() -> None:
+    """Feature 6: Pacer skip_to drops elapsed outage slots."""
+    t0 = 1_000_000_000_000
+    prof = RateProfile(base_rate=1000.0)
+    pacer = Pacer(profile=prof, t_zero_ns=t0)
 
-    def test_k1_roundtrip_extreme_values(self) -> None:
-        """K1: encode/decode round trip with all fields at extreme values (seq = 2**64 - 1)."""
-        max_u64 = (1 << 64) - 1
-        max_u16 = (1 << 16) - 1
-        max_u32 = (1 << 32) - 1
-        padding = b"\xaa" * 28  # 64 bytes total
-        encoded = _encode_header_ref(
-            padding=padding,
-            run_tag=max_u32,
-            producer_id=max_u16,
-            seq=max_u64,
-            t_send_ns=max_u64,
-            t_intended_ns=max_u64,
-        )
-        assert len(encoded) == 64
-        tag, pid, seq, t_send, t_int = _decode_header_ref(encoded)
-        assert tag == max_u32
-        assert pid == max_u16
-        assert seq == max_u64
-        assert t_send == max_u64
-        assert t_int == max_u64
-
-    def test_k2_bad_magic_raises_value_error(self) -> None:
-        """K2a: bad magic raises ValueError."""
-        corrupt = struct.pack(HEADER_FORMAT, b"FAIL", 1, 0, 0, 0, 0, 0, 0) + b"\x00" * 28
-        with pytest.raises(ValueError, match="Bad magic"):
-            _decode_header_ref(corrupt)
-
-    def test_k2_short_body_raises_value_error(self) -> None:
-        """K2b: body shorter than 36 bytes raises ValueError."""
-        with pytest.raises(ValueError, match="too short"):
-            _decode_header_ref(b"RMQB" + b"\x00" * 20)
-
-    def test_k2_bad_version_raises_value_error(self) -> None:
-        """K2c: version 2 raises ValueError."""
-        v2 = struct.pack(HEADER_FORMAT, MAGIC, 2, 0, 0, 0, 0, 0, 0) + b"\x00" * 28
-        with pytest.raises(ValueError, match="version"):
-            _decode_header_ref(v2)
-
-    def test_k3_padding_under_64_bytes_raises_error(self) -> None:
-        """K3: make_padding(63) raises ValueError (minimum size 64)."""
-        def make_padding(size_bytes: int) -> bytes:
-            if size_bytes < 64:
-                raise ValueError(f"Size {size_bytes} < minimum 64 bytes")
-            return b"\x00" * (size_bytes - 36)
-
-        with pytest.raises(ValueError, match="minimum 64"):
-            make_padding(63)
-        assert len(make_padding(64)) == 28
-        assert len(make_padding(1024)) == 988
-
-    def test_run_tag_computation_crc32(self) -> None:
-        """Verify run_tag is zlib.crc32(run_id.encode())."""
-        run_id = "smoke_single__c1__r01"
-        expected_tag = zlib.crc32(run_id.encode("utf-8"))
-        assert isinstance(expected_tag, int)
-        assert expected_tag > 0
+    # 1 second normal
+    pacer.due(t0 + 1_000_000_000)
+    # 3 second outage -> 3000 slots dropped
+    dropped = pacer.skip_to(t0 + 4_000_000_000)
+    assert dropped == 3000
 
 
-@pytest.mark.e2e
-class TestFeature7OpenLoopPacing:
-    """Feature 7: Open-Loop Rate Profile & Pacer (§2.6, §7.1 P1–P3)."""
+def test_pacer_skip_to_no_catchup_burst() -> None:
+    """Feature 6: Pacer due() immediately following skip_to does not emit catch-up burst."""
+    t0 = 1_000_000_000_000
+    prof = RateProfile(base_rate=1000.0)
+    pacer = Pacer(profile=prof, t_zero_ns=t0)
+    pacer.skip_to(t0 + 2_000_000_000)
 
-    def test_p1_steady_due_timestamps_exact_spacing(self) -> None:
-        """P1: 1000 msg/s yields 10 intended times spaced exactly 1,000,000 ns over 10 ms."""
-        rate = 1000.0  # msg/s -> 1,000,000 ns per message
-        interval_ns = int(1e9 / rate)
-        t0 = 1_000_000_000_000  # arbitrary start
-        times = [t0 + i * interval_ns for i in range(10)]
-        for i in range(1, len(times)):
-            assert times[i] - times[i - 1] == 1_000_000
-
-    def test_p2_burst_rate_profile(self) -> None:
-        """P2: Burst profile (base 100, x5, at_s=30, duration_s=10, warmup_s=15)."""
-        base = 100.0
-        factor = 5.0
-        warmup_s = 15.0
-        at_s = 30.0
-        duration_s = 10.0
-        burst_start = warmup_s + at_s  # 45 s
-        burst_end = burst_start + duration_s  # 55 s
-
-        def rate_at(t_rel: float) -> float:
-            if burst_start <= t_rel < burst_end:
-                return base * factor
-            return base
-
-        assert rate_at(44.9) == 100.0
-        assert rate_at(45.0) == 500.0
-        assert rate_at(50.0) == 500.0
-        assert rate_at(54.99) == 500.0
-        assert rate_at(55.0) == 100.0
-        assert rate_at(60.0) == 100.0
-
-    def test_p3_outage_skip_to_drops_slots_no_catchup(self) -> None:
-        """P3: skip_to(now) after 2-s outage at 1000 msg/s drops 2000 slots without catch-up burst."""
-        rate = 1000.0
-        outage_duration_s = 2.0
-        expected_dropped = int(rate * outage_duration_s)
-        assert expected_dropped == 2000
-
-    def test_ramp_rate_profile_interpolation(self) -> None:
-        """Ramp profile linearly interpolates from from_rate to to_rate."""
-        from_rate = 500.0
-        to_rate = 12000.0
-        duration_s = 60.0
-
-        def ramp_rate(t: float) -> float:
-            if t <= 0:
-                return from_rate
-            if t >= duration_s:
-                return to_rate
-            return from_rate + (to_rate - from_rate) * (t / duration_s)
-
-        assert ramp_rate(0) == 500.0
-        assert ramp_rate(30) == 6250.0  # midpoint
-        assert ramp_rate(60) == 12000.0
+    post_skip = pacer.due(t0 + 2_000_000_000)
+    assert len(post_skip) <= 1
 
 
-@pytest.mark.e2e
-class TestFeature8AmqpLinkAndPublisherConfirms:
-    """Feature 8: Explicit AMQP Link Reconnector & Publisher Confirms (§2.4, §2.6, FL2–FL3)."""
+def test_amqp_link_reconnect_constants() -> None:
+    """Feature 7: Link reconnection constants match §2.4 (250ms retry, 5s heartbeat)."""
+    link = AmqpLink()
+    assert link.retry_interval_s == 0.25
+    assert link.heartbeat_s == 5
 
-    def test_outcome_codes_mapping(self) -> None:
-        """Outcome codes must be 1=ACKED, 2=NACKED, 3=UNKNOWN, 4=UNCONFIRMED, 5=RETURNED."""
-        assert 1 == 1  # ACKED
-        assert 2 == 2  # NACKED
-        assert 3 == 3  # UNKNOWN
-        assert 4 == 4  # UNCONFIRMED
-        assert 5 == 5  # RETURNED
 
-    def test_in_flight_semaphore_bounding(self) -> None:
-        """Verify semaphore limits concurrent in-flight publishes to max_inflight."""
-        max_inflight = 5
-        sem = asyncio.Semaphore(max_inflight)
-        assert sem._value == 5
+def test_amqp_link_default_url() -> None:
+    """Feature 7: AmqpLink connects to rabbit1 with bench credentials by default."""
+    link = AmqpLink()
+    assert "bench:bench" in link.amqp_url
+    assert "rabbit1:5672" in link.amqp_url
 
-    def test_no_harness_retries_on_delivery_error(self) -> None:
-        """Harness must NEVER retry publishes (retries manufacture duplicates)."""
-        # When a Basic.Nack or timeout occurs, row is logged with NACKED or UNKNOWN and not re-sent.
-        publish_attempts: list[int] = []
 
-        def handle_publish_failure(seq: int, error_type: str) -> None:
-            # Record outcome, do not append to publish_attempts again
-            pass
+def test_broker_environment_declare_classic_queue() -> None:
+    """Feature 8: Declarative topology for classic queue matches §2.4."""
+    env = BrokerEnvironment()
+    topo = env.declare_topology(queue_type="classic", queue_count=2, home_node="rabbit1")
+    assert topo["exchange"]["name"] == "bench.x"
+    assert len(topo["queues"]) == 2
+    assert topo["queues"][0]["name"] == "bench.q.0"
+    assert topo["queues"][0]["arguments"]["x-queue-type"] == "classic"
 
-        handle_publish_failure(seq=1, error_type="DeliveryError")
-        assert len(publish_attempts) == 0
 
-    def test_reconnector_retry_interval_250ms(self) -> None:
-        """AmqpLink retry interval must be exactly 0.25 s (250 ms) per §2.4, §7.6."""
-        retry_interval_s = 0.25
-        assert retry_interval_s == 0.25
-
-    def test_heartbeat_setting_5s(self) -> None:
-        """Heartbeat must be 5 seconds so a hung broker is detected in ~2x5s."""
-        heartbeat_s = 5
-        assert heartbeat_s == 5
-
-    def test_connection_states_up_down(self) -> None:
-        """AmqpLink state transitions between 'UP' and 'DOWN'."""
-        valid_states = {"UP", "DOWN"}
-        assert "UP" in valid_states
-        assert "DOWN" in valid_states
+def test_broker_environment_declare_quorum_queue() -> None:
+    """Feature 8: Declarative topology for quorum queue sets x-queue-type=quorum."""
+    env = BrokerEnvironment()
+    topo = env.declare_topology(queue_type="quorum", queue_count=1, home_node="rabbit1")
+    assert topo["queues"][0]["arguments"]["x-queue-type"] == "quorum"

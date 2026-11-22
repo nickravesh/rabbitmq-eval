@@ -8,6 +8,8 @@ CLUSTER = $(BASE) -f compose/base.yaml -f compose/cluster.yaml
 BENCH   = docker exec bench
 EXP    ?=
 
+.PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe
+
 init:
 	cp -n .env.example .env || true
 

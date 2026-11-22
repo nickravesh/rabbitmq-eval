@@ -18,6 +18,7 @@ class BrokerEnvironment:
         queue_type: str = "classic",
         queue_count: int = 1,
         home_node: str = "rabbit1",
+        delivery_limit: int | None = None,
     ) -> dict[str, Any]:
         """Generate declarative topology specifications for exchanges, queues, and bindings."""
         exchange_name = "bench.x"
@@ -29,6 +30,8 @@ class BrokerEnvironment:
             args: dict[str, Any] = {}
             if queue_type == "quorum":
                 args["x-queue-type"] = "quorum"
+                if delivery_limit is not None:
+                    args["x-delivery-limit"] = delivery_limit
             else:
                 args["x-queue-type"] = "classic"
 
