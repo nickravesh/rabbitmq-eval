@@ -42,7 +42,7 @@ from rmqbench.collect.events import EVENT_NAMES, EventLog, read_events
 from rmqbench.environment import BrokerEnvironment
 from rmqbench.faults.injector import FaultInjector, FaultStep
 from rmqbench.metrics.aggregate import aggregate_configs
-from rmqbench.metrics.flags import run_flags
+from rmqbench.metrics.flags import is_valid, run_flags
 from rmqbench.metrics.latency import latency_stats, pooled_cdf
 from rmqbench.metrics.load import RunData, load_run
 from rmqbench.metrics.recovery import compute_recovery
@@ -58,7 +58,7 @@ from rmqbench.spec import (
     load_spec,
     validate_spec,
 )
-from rmqbench.workload.codec import Header, decode, encode, run_tag_of
+from rmqbench.workload.codec import Header, decode, encode, make_padding, run_tag_of
 from rmqbench.workload.logs import DeliveryLog, PublishLog
 from rmqbench.workload.pacing import Pacer, RateProfile
 from rmqbench.workload.stats import WorkerStatsMonitor
@@ -83,10 +83,10 @@ class TestTier3CrossFeatureCombinations:
         assert len(slots) == 5
 
         tag = run_tag_of("combo_test_1")
+        padding = make_padding(size_bytes=64, seed=42)
         for i, t_intended in enumerate(slots):
             t_send = t_intended + 50_000
-            hdr = Header(seq=i + 1, producer_id=1, run_tag=tag, t_intended_ns=t_intended, t_send_ns=t_send)
-            buf = encode(hdr, size_bytes=64)
+            buf = encode(padding, run_tag=tag, producer_id=1, seq=i + 1, t_send_ns=t_send, t_intended_ns=t_intended)
             assert len(buf) == 64
             decoded = decode(buf)
             assert decoded.seq == i + 1
@@ -141,7 +141,7 @@ class TestTier3CrossFeatureCombinations:
         pub_log.flush_parquet(run_dir / "producer-0.parquet")
         deliv_log.flush_parquet(run_dir / "consumer-0.parquet")
 
-        EventLog(run_dir / "events-bench.jsonl").log(t_ns=t0, src="bench", event="t_start")
+        EventLog(run_dir / "events-bench.jsonl").emit("t_start")
         (run_dir / "queue_samples.csv").write_text("t_ns,ok,via_node,queue,leader_or_node,messages_ready,messages_unacked,consumers\n")
         (run_dir / "node_samples.csv").write_text("t_ns,node,ok,running,mem_used_bytes,mem_limit_bytes,mem_alarm,disk_free_alarm,fd_used,fd_total\n")
         (run_dir / "container_stats.csv").write_text("t_ns,container,cpu_pct,mem_usage_bytes,mem_limit_bytes\n")
@@ -175,7 +175,7 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_5_rundata_throughput_binning(self) -> None:
         """Combination 5: RunData binned throughput calculates 1 Hz rate."""
         b = SyntheticRunBuilder("combo_5")
-        t0 = 1_000_000_000
+        t0 = b.meta["t_marks"]["t0_ns"]
         for s in range(5):
             for i in range(100):
                 t_s = t0 + s * 1_000_000_000 + i * 10_000_000
@@ -183,9 +183,9 @@ class TestTier3CrossFeatureCombinations:
                 b.add_deliv_row(seq=s * 100 + i + 1, t_send_ns=t_s, t_recv_ns=t_s + 6_000_000)
 
         run_data = b.build()
-        binned = bin_rates(run_data, bin_s=1.0)
+        binned = bin_rates(run_data)
         assert len(binned) >= 5
-        mean_pub = binned["published_msg_s"].mean()
+        mean_pub = binned["published"].iloc[:5].mean()
         assert 95.0 <= mean_pub <= 105.0
 
     def test_combo_6_spec_loader_grid_expansion(self) -> None:
@@ -232,18 +232,18 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_9_fault_injector_event_log(self, tmp_path: Path) -> None:
         """Combination 9: FaultInjector step recorded in EventLog and parsed back."""
         log_file = tmp_path / "events.jsonl"
-        log = EventLog(log_file)
-        t_base = 10_000_000_000
-        log.log(t_ns=t_base, src="bench", event="t_start")
-        log.log(t_ns=t_base + 5_000_000_000, src="bench", event="t_fault")
-        log.log(t_ns=t_base + 5_100_000_000, src="fault", event="fault_step", data={"action": "kill", "target": "rabbit2"})
+        log = EventLog(log_file, src="fault")
+        log.emit("t_start")
+        log.emit("t_fault")
+        log.emit("fault_step", action="kill", target="rabbit2")
 
-        df = read_events(log_file)
-        assert len(df) == 3
-        assert all(ev in EVENT_NAMES for ev in df["event"])
-        fault_rows = df[df["event"] == "fault_step"]
+        events = read_events(log_file)
+        assert len(events) == 3
+        assert all(ev["event"] in EVENT_NAMES for ev in events)
+        fault_rows = [ev for ev in events if ev["event"] == "fault_step"]
         assert len(fault_rows) == 1
-        assert fault_rows.iloc[0]["data"]["action"] == "kill"
+        assert fault_rows[0]["data"]["action"] == "kill"
+        assert fault_rows[0]["data"]["target"] == "rabbit2"
 
     def test_combo_10_sampler_gaps_flags_detection(self) -> None:
         """Combination 10: Sampler gaps (>5s) detected and flagged."""
@@ -259,8 +259,9 @@ class TestTier3CrossFeatureCombinations:
         b.add_queue_sample(t_ns=t0 + 7_000_000_000, messages_ready=0, messages_unacked=0)
 
         run_data = b.build()
-        flags, is_valid = run_flags(run_data)
+        flags = run_flags(run_data)
         assert "sampler_gaps" in flags
+        assert is_valid(flags) is True
 
     def test_combo_11_perftest_parser_summary(self) -> None:
         """Combination 11: PerfTest output parser extracts rate metrics."""
@@ -402,16 +403,31 @@ class TestTier3CrossFeatureCombinations:
 
     def test_combo_19_aggregate_configs_grouped_summary(self) -> None:
         """Combination 19: Multiple run results aggregated across configs."""
+        b1 = SyntheticRunBuilder("c1_rep1")
+        b2 = SyntheticRunBuilder("c1_rep2")
+        t0 = 1_000_000_000
+        for i in range(100):
+            t_s = t0 + i * 10_000_000
+            b1.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
+            b1.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 5_000_000)
+            b2.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
+            b2.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 7_000_000)
+
+        stat1 = latency_stats(b1.build())
+        stat2 = latency_stats(b2.build())
+        acc1 = account(b1.build())
+        acc2 = account(b2.build())
+
         run_summaries = [
-            {"config_id": "c1", "rep": 1, "published_msg_s_mean": 500.0, "e2e_p99_ms": 10.0, "lost": 0},
-            {"config_id": "c1", "rep": 2, "published_msg_s_mean": 502.0, "e2e_p99_ms": 12.0, "lost": 0},
-            {"config_id": "c2", "rep": 1, "published_msg_s_mean": 1000.0, "e2e_p99_ms": 25.0, "lost": 0},
+            {"config_id": "c1", "rep": 1, "published_msg_s_mean": 100.0, "e2e_p99_ms": stat1["p99"], "lost": acc1["lost"]},
+            {"config_id": "c1", "rep": 2, "published_msg_s_mean": 100.0, "e2e_p99_ms": stat2["p99"], "lost": acc2["lost"]},
         ]
         df_summary = pd.DataFrame(run_summaries)
         agg = aggregate_configs(df_summary)
-        assert len(agg) == 2
+        assert len(agg) == 1
         c1_row = agg[agg["config_id"] == "c1"].iloc[0]
-        assert c1_row["published_msg_s_mean_median"] == pytest.approx(501.0, abs=0.1)
+        assert c1_row["published_msg_s_mean_median"] == pytest.approx(100.0, abs=0.1)
+        assert c1_row["lost_max"] == 0
 
     def test_combo_20_pacer_lag_broker_limited_vs_client_limited(self) -> None:
         """Combination 20: Pacer lag with high inflight classifies as broker-limited."""
@@ -422,9 +438,9 @@ class TestTier3CrossFeatureCombinations:
             b_broker.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
             b_broker.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 2_000_000)
 
-        # Worker experiencing pacer lag but inflight is HIGH (broker backpressure)
-        b_broker.add_worker_stat(t_ns=t0 + 100_000_000, role="producer", pacer_lag_ms_max=75.0, inflight=1000.0)
-        flags_broker, _ = run_flags(b_broker.build())
+        # Worker experiencing pacer lag but inflight is HIGH (broker backpressure >= 0.9 * max_inflight)
+        b_broker.add_worker_stat(t_ns=t0 + 100_000_000, role="producer", pacer_lag_ms_max=75.0, inflight=480.0)
+        flags_broker = run_flags(b_broker.build())
         assert "client_limited" not in flags_broker
 
         # Worker experiencing pacer lag with LOW inflight (producer host CPU saturated)
@@ -434,7 +450,7 @@ class TestTier3CrossFeatureCombinations:
             b_client.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
             b_client.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 2_000_000)
         b_client.add_worker_stat(t_ns=t0 + 100_000_000, role="producer", pacer_lag_ms_max=75.0, inflight=5.0)
-        flags_client, _ = run_flags(b_client.build())
+        flags_client = run_flags(b_client.build())
         assert "client_limited" in flags_client
 
     def test_combo_21_pooled_cdf_multi_runs(self) -> None:
@@ -461,20 +477,25 @@ class TestTier3CrossFeatureCombinations:
         assert injector.resolve_target("node:rabbit2") == "rabbit2"
         assert injector.resolve_target("consumer:0") == "consumer:0"
 
-    def test_combo_23_drain_polling_termination(self) -> None:
-        """Combination 23: Drain queue depth polling terminates after 3 zero polls."""
-        depth_readings = [120, 45, 0, 0, 0]
-        zero_streak = 0
-        terminated = False
-        for depth in depth_readings:
-            if depth == 0:
-                zero_streak += 1
-            else:
-                zero_streak = 0
-            if zero_streak >= 3:
-                terminated = True
-                break
-        assert terminated is True
+    def test_combo_23_drain_status_reliability_and_flags(self) -> None:
+        """Combination 23: Drain timeout nullifies lost messages in account() and sets drain_incomplete flag."""
+        b = SyntheticRunBuilder("combo_23_drain_timeout")
+        t0 = 1_000_000_000
+        for i in range(50):
+            t_s = t0 + i * 10_000_000
+            b.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
+            if i < 40:
+                b.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 2_000_000)
+        b.meta["drain_status"] = "timeout"
+        run_data = b.build()
+
+        acc = account(run_data)
+        assert acc["lost"] is None
+        assert acc["delivery_ratio"] is None
+
+        flags = run_flags(run_data)
+        assert "drain_incomplete" in flags
+        assert is_valid(flags) is False
 
     def test_combo_24_cli_plan_generation_file(self, tmp_path: Path) -> None:
         """Combination 24: CLI plan command generates valid JSON execution plan."""
