@@ -187,6 +187,38 @@ class BrokerEnvironment:
         else:
             self._wait_node_ready("rabbit1", timeout_s=timeout_s)
 
+    def build_topology(
+        self,
+        queue_type: str = "classic",
+        queue_count: int = 1,
+        home_node: str = "rabbit1",
+        exchange_name: str = "bench.x",
+        delivery_limit: int | None = None,
+        dlx: str | None = None,
+        dlk: str | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        """Queue and binding declarations for a run (pure; no broker calls)."""
+        queues: list[dict[str, Any]] = []
+        bindings: list[dict[str, str]] = []
+        for i in range(queue_count):
+            q_name = f"bench.q.{i}"
+            args: dict[str, Any] = {}
+            if queue_type == "quorum":
+                args["x-queue-type"] = "quorum"
+                args["x-delivery-limit"] = delivery_limit or 20
+                args["x-quorum-initial-group-size"] = 1 if self.topology == "single" else 3
+                args["x-queue-leader-locator"] = "client-local"
+            else:
+                args["x-queue-type"] = "classic"
+            if dlx:
+                args["x-dead-letter-exchange"] = dlx
+            if dlk:
+                args["x-dead-letter-routing-key"] = dlk
+            queues.append({"name": q_name, "durable": True, "auto_delete": False,
+                           "arguments": args, "home_node": home_node})
+            bindings.append({"exchange": exchange_name, "queue": q_name, "routing_key": q_name})
+        return queues, bindings
+
     def declare_topology(
         self,
         cfg: RunConfig | None = None,
@@ -199,44 +231,16 @@ class BrokerEnvironment:
         dlx: str | None = None,
         dlk: str | None = None,
     ) -> dict[str, Any]:
-        """Declare idempotent exchange, queue(s), and binding(s)."""
+        """Declare idempotent exchange, queue(s), and binding(s) on the broker and verify them."""
         if cfg is not None:
             queue_type = cfg.queue.type
             queue_count = cfg.queue.count
             home_node = cfg.queue.home_node
             delivery_limit = cfg.queue.delivery_limit
-
-        queues: list[dict[str, Any]] = []
-        bindings: list[dict[str, str]] = []
-
-        for i in range(queue_count):
-            q_name = f"bench.q.{i}"
-            args: dict[str, Any] = {}
-            if queue_type == "quorum":
-                args["x-queue-type"] = "quorum"
-                args["x-delivery-limit"] = delivery_limit or 20
-                args["x-quorum-initial-group-size"] = 1 if self.topology == "single" else 3
-                args["x-queue-leader-locator"] = "client-local"
-            else:
-                args["x-queue-type"] = "classic"
-
-            if dlx:
-                args["x-dead-letter-exchange"] = dlx
-            if dlk:
-                args["x-dead-letter-routing-key"] = dlk
-
-            queues.append({
-                "name": q_name,
-                "durable": True,
-                "auto_delete": False,
-                "arguments": args,
-                "home_node": home_node,
-            })
-            bindings.append({
-                "exchange": exchange_name,
-                "queue": q_name,
-                "routing_key": q_name,
-            })
+        queues, bindings = self.build_topology(
+            queue_type=queue_type, queue_count=queue_count, home_node=home_node,
+            exchange_name=exchange_name, delivery_limit=delivery_limit, dlx=dlx, dlk=dlk,
+        )
 
         # If connected to live broker, apply and verify via Management API
         if self.client is not None:
@@ -312,7 +316,7 @@ class BrokerEnvironment:
 
             # 4. Verify queue info
             for q in queues:
-                info = queue_info(self.env, q["name"], via_node=home_node)
+                info = self._queue_info_retry(q["name"], home_node)
                 if info.type != queue_type:
                     raise EnvMismatch(f"Queue {q['name']} type mismatch: expected {queue_type}, got {info.type}")
                 if info.leader_or_node != home_node:
@@ -322,8 +326,20 @@ class BrokerEnvironment:
                 if queue_type == "quorum" and self.topology == "cluster3" and len(info.members) != 3:
                     raise EnvMismatch(f"Quorum queue {q['name']} member count mismatch: expected 3, got {len(info.members)}")
         except httpx.HTTPError as e:
-            # If broker HTTP api is not reachable (e.g. running outside docker environment)
-            pass
+            raise RuntimeError(f"topology declaration failed via {home_node}: {e}") from e
+
+    def _queue_info_retry(self, name: str, home_node: str, timeout_s: float = 15.0) -> Any:
+        """queue_info, retried while a freshly declared queue has no stats yet."""
+        from rmqbench.faults.queue_info import QueueInfoUnavailable
+
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                return queue_info(self.env, name, via_node=home_node, nodes=[home_node])
+            except QueueInfoUnavailable:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
 
     def ctl(self, node: str, *args: str) -> str:
         """Execute rabbitmqctl command on designated container."""

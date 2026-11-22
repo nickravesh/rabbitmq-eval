@@ -76,6 +76,7 @@ def test_bva_nearest_rank_two_samples_p50() -> None:
 def test_bva_coordinated_omission_zero_lag() -> None:
     """BVA: Zero scheduling lag results in lat_co == lat_e2e."""
     b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=1.0)
     t0 = 1_000_000_000_000
     for i in range(100):
         t_send = t0 + i * 1_000_000
@@ -89,6 +90,7 @@ def test_bva_coordinated_omission_zero_lag() -> None:
 def test_bva_coordinated_omission_positive_lag() -> None:
     """BVA: Positive scheduling lag results in lat_co > lat_e2e."""
     b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=1.0)
     t0 = 1_000_000_000_000
     for i in range(100):
         t_intended = t0 + i * 1_000_000
@@ -104,7 +106,7 @@ def test_bva_sustainability_consumed_ratio_949() -> None:
     """BVA: Consumed ratio 0.949 (< 0.95 threshold) is not sustainable."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(10000):
         t = t0 + int(i * 1e6)
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
@@ -115,14 +117,14 @@ def test_bva_sustainability_consumed_ratio_949() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert not sust
-    assert details["cond1_ratio"] is False
+    assert details["c1_consumed"] is False
 
 
 def test_bva_sustainability_consumed_ratio_950() -> None:
     """BVA: Consumed ratio exactly 0.950 meets threshold."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(10000):
         t = t0 + int(i * 1e6)
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
@@ -133,14 +135,14 @@ def test_bva_sustainability_consumed_ratio_950() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert sust
-    assert details["cond1_ratio"] is True
+    assert details["c1_consumed"] is True
 
 
 def test_bva_sustainability_consumed_ratio_951() -> None:
     """BVA: Consumed ratio 0.951 meets threshold."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(10000):
         t = t0 + int(i * 1e6)
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
@@ -151,14 +153,14 @@ def test_bva_sustainability_consumed_ratio_951() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert sust
-    assert details["cond1_ratio"] is True
+    assert details["c1_consumed"] is True
 
 
 def test_bva_sustainability_depth_growth_exact_boundary() -> None:
     """BVA: Queue depth growth exactly 0.02 * offered * duration is sustainable."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=60.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(60000):
         t = t0 + int(i * 1e6)
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
@@ -172,14 +174,14 @@ def test_bva_sustainability_depth_growth_exact_boundary() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert sust
-    assert bool(details["cond2_depth"]) is True
+    assert bool(details["c2_depth"]) is True
 
 
 def test_bva_sustainability_depth_growth_exceeded() -> None:
     """BVA: Queue depth growth exceeding allowed growth fails condition 2."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=60.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(60000):
         t = t0 + int(i * 1e6)
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
@@ -192,50 +194,50 @@ def test_bva_sustainability_depth_growth_exceeded() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert not sust
-    assert bool(details["cond2_depth"]) is False
+    assert bool(details["c2_depth"]) is False
 
 
 def test_bva_sustainability_p99_latency_1000ms() -> None:
     """BVA: p99 latency exactly 1000.0 ms is sustainable."""
     b = SyntheticRunBuilder()
-    b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
-    for i in range(1000):
+    # W = [1, 11) s; sends run 0..12 s so every second of W has its deliveries
+    b.set_workload(rate_total=100.0, warmup_s=1.0, duration_s=10.0)
+    t0 = b.t0
+    for i in range(1200):
         t = t0 + i * 10_000_000
-        # 1000 ms latency
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
         b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_000_000_000)
-    for s in range(10):
+    for s in range(12):
         b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert sust
-    assert details["cond3_lat"] is True
+    assert details["c3_p99"] is True
 
 
 def test_bva_sustainability_p99_latency_1001ms() -> None:
     """BVA: p99 latency 1001.0 ms (> 1000.0 ms) fails condition 3."""
     b = SyntheticRunBuilder()
-    b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
-    for i in range(1000):
+    # W = [1, 11) s; sends run 0..12 s so every second of W has its deliveries
+    b.set_workload(rate_total=100.0, warmup_s=1.0, duration_s=10.0)
+    t0 = b.t0
+    for i in range(1200):
         t = t0 + i * 10_000_000
-        # 1001 ms latency
         b.add_pub_row(seq=i, t_send_ns=t, outcome=OUTCOME_ACKED)
         b.add_deliv_row(seq=i, t_send_ns=t, t_recv_ns=t + 1_001_000_000)
-    for s in range(10):
+    for s in range(12):
         b.add_queue_sample(t_ns=t0 + int(s * 1e9), messages_ready=0.0)
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert not sust
-    assert details["cond3_lat"] is False
+    assert details["c3_p99"] is False
 
 
 def test_bva_sustainability_error_ratio_point_zero_zero_one() -> None:
     """BVA: Error ratio exactly 0.0010 (10/10000) is sustainable."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(10000):
         t = t0 + int(i * 1e6)
         outcome = OUTCOME_NACKED if i < 10 else OUTCOME_ACKED
@@ -247,14 +249,14 @@ def test_bva_sustainability_error_ratio_point_zero_zero_one() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert sust
-    assert details["cond4_error"] is True
+    assert details["c4_errors"] is True
 
 
 def test_bva_sustainability_error_ratio_exceeded() -> None:
     """BVA: Error ratio 0.0011 (11/10000) exceeds threshold."""
     b = SyntheticRunBuilder()
     b.set_workload(rate_total=1000.0, warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for i in range(10000):
         t = t0 + int(i * 1e6)
         outcome = OUTCOME_NACKED if i < 11 else OUTCOME_ACKED
@@ -266,7 +268,7 @@ def test_bva_sustainability_error_ratio_exceeded() -> None:
 
     sust, details = is_sustainable(b.build(), SustainSpec())
     assert not sust
-    assert details["cond4_error"] is False
+    assert details["c4_errors"] is False
 
 
 def test_bva_config_sustainable_2_of_3() -> None:
@@ -293,7 +295,7 @@ def test_bva_flags_cpu_84_9_not_client_limited() -> None:
     """BVA: Producer mean CPU = 84.9% (< 85%) does not flag client_limited."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for s in range(10):
         b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", cpu_pct=84.9)
     flags = run_flags(b.build())
@@ -304,32 +306,32 @@ def test_bva_flags_cpu_85_0_client_limited() -> None:
     """BVA: Producer mean CPU = 85.0% (exact boundary) flags client_limited."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for s in range(10):
         b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", cpu_pct=85.0)
     flags = run_flags(b.build())
     assert "client_limited" in flags
 
 
-def test_bva_flags_pacer_lag_19_pct_bins() -> None:
-    """BVA: Pacer lag >= 50ms in 19% of bins (< 20%) does not flag client_limited."""
+def test_bva_flags_pacer_lag_10_pct_bins() -> None:
+    """BVA (§5.6): pacer lag >= 50 ms in exactly 10 % of bins (not more than 10 %) does not flag."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=100.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for s in range(100):
-        lag = 60.0 if s < 19 else 1.0
+        lag = 60.0 if s < 10 else 1.0
         b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=10.0)
     flags = run_flags(b.build())
     assert "client_limited" not in flags
 
 
-def test_bva_flags_pacer_lag_20_pct_bins() -> None:
-    """BVA: Pacer lag >= 50ms in exactly 20% of bins flags client_limited (low inflight)."""
+def test_bva_flags_pacer_lag_11_pct_bins() -> None:
+    """BVA (§5.6): pacer lag >= 50 ms in 11 % of bins (> 10 %) with low inflight flags client_limited."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=100.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
+    t0 = b.t0
     for s in range(100):
-        lag = 60.0 if s < 20 else 1.0
+        lag = 60.0 if s < 11 else 1.0
         b.add_worker_stat(t_ns=t0 + int(s * 1e9), role="producer", pacer_lag_ms_max=lag, inflight=10.0)
     flags = run_flags(b.build())
     assert "client_limited" in flags
@@ -339,8 +341,8 @@ def test_bva_flags_pacer_lag_full_inflight_broker_limited() -> None:
     """BVA: Pacer lag with capped inflight (>= 0.9 * max) is broker-limited, not client-limited."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=100.0)
-    b.meta["spec"]["workload"]["max_inflight"] = 500
-    t0 = b.meta["t_marks"]["t0_ns"]
+    b.meta["config"]["workload"]["max_inflight"] = 500
+    t0 = b.t0
     for s in range(100):
         lag = 60.0 if s < 30 else 1.0
         inflight = 450.0 if s < 30 else 50.0  # 450 == 0.9 * 500
@@ -353,8 +355,8 @@ def test_bva_flags_pacer_lag_low_inflight_89_pct() -> None:
     """BVA: Inflight at 89% cap (< 0.9 * max) during lag flags client_limited."""
     b = SyntheticRunBuilder()
     b.set_workload(warmup_s=0.0, duration_s=100.0)
-    b.meta["spec"]["workload"]["max_inflight"] = 500
-    t0 = b.meta["t_marks"]["t0_ns"]
+    b.meta["config"]["workload"]["max_inflight"] = 500
+    t0 = b.t0
     for s in range(100):
         lag = 60.0 if s < 30 else 1.0
         inflight = 445.0 if s < 30 else 50.0  # 445 < 450
@@ -363,22 +365,26 @@ def test_bva_flags_pacer_lag_low_inflight_89_pct() -> None:
     assert "client_limited" in flags
 
 
-def test_bva_flags_bench_cpu_95_pct() -> None:
-    """BVA: Worker CPU reaching 95% triggers bench_cpu_saturated flag."""
+@pytest.mark.parametrize("hot_bins,expected", [(20, False), (21, True)])
+def test_bva_flags_bench_cpu_bins(hot_bins: int, expected: bool) -> None:
+    """BVA (§5.6): bench container cpu >= 0.9 x BENCH_CPUS x 100 (270 % at 3 CPUs) in more than 20 % of bins."""
     b = SyntheticRunBuilder()
-    b.set_workload(warmup_s=0.0, duration_s=10.0)
-    t0 = b.meta["t_marks"]["t0_ns"]
-    b.add_worker_stat(t_ns=t0, role="producer", cpu_pct=95.0)
+    b.set_workload(warmup_s=0.0, duration_s=100.0)
+    t0 = b.t0
+    for s in range(100):
+        b.add_container_stat(t_ns=t0 + int((s + 0.5) * 1e9), container="bench", cpu_pct=270.0 if s < hot_bins else 100.0)
     flags = run_flags(b.build())
-    assert "bench_cpu_saturated" in flags
+    assert ("bench_cpu_saturated" in flags) is expected
 
 
 def test_bva_flags_sampler_gap_5_seconds() -> None:
     """BVA: Sampler inter-sample gap of 5.0 seconds is allowed."""
     b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=10.0)
     t0 = 1_000_000_000_000
     b.add_queue_sample(t_ns=t0)
     b.add_queue_sample(t_ns=t0 + int(5.0 * 1e9))
+    b.add_queue_sample(t_ns=t0 + int(10.0 * 1e9) - 1)
     flags = run_flags(b.build())
     assert "sampler_gaps" not in flags
 
@@ -386,6 +392,7 @@ def test_bva_flags_sampler_gap_5_seconds() -> None:
 def test_bva_flags_sampler_gap_5_point_1_seconds() -> None:
     """BVA: Sampler gap of 5.1 seconds (> 5.0s) triggers sampler_gaps flag."""
     b = SyntheticRunBuilder()
+    b.set_workload(warmup_s=0.0, duration_s=10.0)
     t0 = 1_000_000_000_000
     b.add_queue_sample(t_ns=t0)
     b.add_queue_sample(t_ns=t0 + int(5.1 * 1e9))
@@ -396,8 +403,8 @@ def test_bva_flags_sampler_gap_5_point_1_seconds() -> None:
 def test_bva_recovery_run_without_fault_none() -> None:
     """BVA: compute_recovery on clean run without fault returns None."""
     b = SyntheticRunBuilder()
-    b.meta["spec"].pop("fault", None)
-    b.meta["t_marks"].pop("t_fault_ns", None)
+    b.meta["config"].update(fault=None)
+    b.meta["timing"].update(t_fault_ns=None)
     rec = compute_recovery(b.build())
     assert rec is None
 
@@ -407,8 +414,8 @@ def test_bva_recovery_sub_threshold_gap_ignored() -> None:
     b = SyntheticRunBuilder()
     t0 = 1_000_000_000_000
     t_f_ns = t0 + int(10.0 * 1e9)
-    b.set_workload(rate_total=100.0, duration_s=20.0)
-    b.meta["t_marks"]["t_fault_ns"] = t_f_ns
+    b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=20.0)
+    b.meta["timing"]["t_fault_ns"] = t_f_ns
 
     # Gap of 0.2s (< 0.5s)
     seq = 0

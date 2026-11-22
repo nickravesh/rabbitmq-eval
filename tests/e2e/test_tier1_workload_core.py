@@ -212,5 +212,5 @@ def test_broker_environment_declare_classic_queue() -> None:
 def test_broker_environment_declare_quorum_queue() -> None:
     """Feature 8: Declarative topology for quorum queue sets x-queue-type=quorum."""
     env = BrokerEnvironment()
-    topo = env.declare_topology(queue_type="quorum", queue_count=1, home_node="rabbit1")
-    assert topo["queues"][0]["arguments"]["x-queue-type"] == "quorum"
+    queues, _ = env.build_topology(queue_type="quorum", queue_count=1, home_node="rabbit1")
+    assert queues[0]["arguments"]["x-queue-type"] == "quorum"

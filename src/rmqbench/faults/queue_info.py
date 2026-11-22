@@ -20,53 +20,68 @@ class QueueInfo:
     messages_unacked: int
 
 
-def queue_info(env: Any = None, queue: str = "bench.q.0", via_node: str | None = None) -> QueueInfo:
-    """Retrieve queue topology and leader information via RabbitMQ Management API."""
-    node = via_node or "rabbit1"
-    url = f"http://{node}:15672/api/queues/%2F/{queue}"
-    user = env.amqp_user if env and hasattr(env, "amqp_user") else "bench"
-    password = env.amqp_pass if env and hasattr(env, "amqp_pass") else "bench"
+class QueueInfoUnavailable(RuntimeError):
+    """No node answered the management API query for the queue."""
 
-    try:
-        resp = httpx.get(url, auth=(user, password), timeout=3.0)
-        if resp.status_code == 200:
-            data = resp.json()
-            q_type = data.get("type", "classic")
-            if q_type == "quorum":
-                raw_leader = data.get("leader", "")
-                leader = raw_leader.split("@")[-1] if "@" in raw_leader else raw_leader
-                members = [m.split("@")[-1] for m in data.get("members", [])]
-                online = [m.split("@")[-1] for m in data.get("online", [])]
-                leader_or_node = leader or node
-            else:
-                raw_node = data.get("node", "")
-                node_name = raw_node.split("@")[-1] if "@" in raw_node else raw_node
-                leader_or_node = node_name or node
-                members = [leader_or_node]
-                online = [leader_or_node]
 
-            return QueueInfo(
-                name=queue,
-                type=q_type,
-                leader_or_node=leader_or_node,
-                members=members,
-                online=online,
-                messages_ready=int(data.get("messages_ready", 0)),
-                messages_unacked=int(data.get("messages_unacknowledged", 0)),
-            )
-    except Exception:
-        pass
+def queue_info(
+    env: Any = None,
+    queue: str = "bench.q.0",
+    via_node: str | None = None,
+    nodes: list[str] | None = None,
+    timeout_s: float = 3.0,
+) -> QueueInfo:
+    """Retrieve queue type, leader/home node, members and depth via the management API.
 
-    # Fallback default if Management API call fails or node is unreachable
-    return QueueInfo(
-        name=queue,
-        type="classic",
-        leader_or_node=node,
-        members=[node],
-        online=[node],
-        messages_ready=0,
-        messages_unacked=0,
-    )
+    Tries ``via_node`` first, then every other node in ``nodes``. Raises
+    ``QueueInfoUnavailable`` when no node answers -- an unreachable queue is never
+    reported as an empty one.
+    """
+    order: list[str] = []
+    for n in [via_node, *(nodes or [])] or []:
+        if n and n not in order:
+            order.append(n)
+    if not order:
+        order = ["rabbit1"]
+    user = getattr(env, "amqp_user", "bench") if env is not None else "bench"
+    password = getattr(env, "amqp_pass", "bench") if env is not None else "bench"
+
+    last_err: str = "no nodes"
+    for node in order:
+        url = f"http://{node}:15672/api/queues/%2F/{queue}"
+        try:
+            resp = httpx.get(url, auth=(user, password), timeout=timeout_s)
+        except Exception as e:  # connection refused, DNS failure, timeout
+            last_err = f"{node}: {e!r}"
+            continue
+        if resp.status_code != 200:
+            last_err = f"{node}: HTTP {resp.status_code}"
+            continue
+        data = resp.json()
+        ready = data.get("messages_ready")
+        unacked = data.get("messages_unacknowledged")
+        if ready is None or unacked is None:
+            last_err = f"{node}: queue stats not available yet"
+            continue
+        q_type = data.get("type", "classic")
+        if q_type == "quorum":
+            leader_or_node = (data.get("leader") or "").split("@")[-1]
+            members = [m.split("@")[-1] for m in data.get("members", [])]
+            online = [m.split("@")[-1] for m in data.get("online", [])]
+        else:
+            leader_or_node = (data.get("node") or "").split("@")[-1]
+            members = [leader_or_node]
+            online = [leader_or_node]
+        return QueueInfo(
+            name=queue,
+            type=q_type,
+            leader_or_node=leader_or_node,
+            members=members,
+            online=online,
+            messages_ready=int(ready),
+            messages_unacked=int(unacked),
+        )
+    raise QueueInfoUnavailable(f"queue {queue!r} unavailable via {order}: {last_err}")
 
 
 get_queue_info = queue_info

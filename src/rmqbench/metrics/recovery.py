@@ -1,213 +1,210 @@
-"""Fault recovery metric calculation: R1 (outage), R2 (resume), R3, and R4 (C1-C6)."""
+"""Recovery metrics for fault runs (§5.5): R1 outage, R2 consume resume, R3 throughput recovery,
+R4 backlog drained, plus client_reconnect_s."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
 import numpy as np
-import pandas as pd
+
+from rmqbench.metrics.load import (
+    NS,
+    OUTCOME_ACKED,
+    OUTCOME_NACKED,
+    OUTCOME_RETURNED,
+    OUTCOME_UNKNOWN,
+    first_deliveries,
+    queue_depth,
+    run_times,
+)
 
 if TYPE_CHECKING:
     from rmqbench.metrics.load import RunData
 
+PRE_FAULT_S = 20
+
+
+def gap_threshold_ns(times_ns: np.ndarray, p_start: int, t_f: int) -> int:
+    """max(0.5 s, 20 x median gap between consecutive sorted times inside P = [t_f - 20 s, t_f))."""
+    inside = np.sort(times_ns[(times_ns >= p_start) & (times_ns < t_f)])
+    med = float(np.median(np.diff(inside))) if inside.size >= 2 else 0.0
+    return int(max(0.5 * NS, 20.0 * med))
+
+
+def largest_gap(
+    times_ns: np.ndarray,
+    sentinel: int,
+    t_f: int,
+    threshold: int,
+    start_before: int | None = None,
+) -> tuple[int, int, bool] | None:
+    """Largest consecutive pair (a, b) of sorted times + sentinel with b > t_f and b - a > threshold.
+
+    ``start_before``: only pairs whose start a lies before this instant count (R2 uses t_stop - G_c:
+    consumption must stop while producers still run for longer than G_c; the quiet tail between the
+    last delivery and t_drain is not a stall; DEV-005).
+    Returns (a, b, b_is_sentinel) or None.
+    """
+    pts = np.sort(times_ns[times_ns < sentinel])
+    pts = np.append(pts, sentinel)
+    if pts.size < 2:
+        return None
+    a, b = pts[:-1], pts[1:]
+    mask = (b > t_f) & ((b - a) > threshold)
+    if start_before is not None:
+        mask &= a < start_before
+    if not mask.any():
+        return None
+    lengths = np.where(mask, b - a, -1)
+    i = int(np.argmax(lengths))  # first maximum
+    return int(a[i]), int(b[i]), i == len(b) - 1
+
 
 def compute_recovery(run: RunData) -> dict[str, Any] | None:
-    """Calculate R1-R4 fault recovery metrics per §5.5 and §7.1 C1-C6."""
-    t_marks = run.meta.get("t_marks", {})
-    t0_ns = t_marks.get("t0_ns", 0)
-    t_f_ns = t_marks.get("t_fault_ns", 0)
+    """Recovery record of a fault run; ``None`` when the run has no fault."""
+    from rmqbench.metrics.reliability import account
+    from rmqbench.metrics.throughput import bin_rates
 
-    # Check if fault was configured or present in events
-    has_fault = False
-    if t_f_ns > 0:
-        has_fault = True
-    elif "spec" in run.meta and run.meta["spec"].get("fault"):
-        has_fault = True
-    elif not run.events.empty and (run.events["event"] == "t_fault").any():
-        has_fault = True
-
-    if not has_fault:
+    t = run_times(run)
+    if t.t_f is None:
         return None
-
-    if t_f_ns == 0 and not run.events.empty:
-        fault_events = run.events[run.events["event"] == "t_fault"]
-        if not fault_events.empty:
-            t_f_ns = int(fault_events.iloc[0]["t_ns"])
-
-    producers_stop_ns = t_marks.get("producers_stop_ns", int(t0_ns + 105e9))
-
+    t_f, t_stop = t.t_f, t.t_stop
+    t_drain = t.t_drain if t.t_drain is not None else t_stop
+    p_start = t_f - PRE_FAULT_S * NS
     pub = run.pub
-    deliv = run.deliv
+    ev = run.events
 
-    # 1. Baseline gap G from pre-fault confirms
-    pre_fault_conf = pub[(pub["outcome"] == 1) & (pub["t_confirm_ns"] <= t_f_ns) & (pub["t_confirm_ns"] > 0)]
-    if len(pre_fault_conf) >= 2:
-        conf_times = np.sort(pre_fault_conf["t_confirm_ns"].values)
-        gaps_s = np.diff(conf_times) / 1e9
-        median_gap_s = float(np.median(gaps_s)) if len(gaps_s) > 0 else 0.001
-    else:
-        median_gap_s = 0.001
-    G_s = max(0.5, 20.0 * median_gap_s)
-
-    # 2. R1: Client Outage Duration
-    conf_acked = pub[(pub["outcome"] == 1) & (pub["t_confirm_ns"] > 0)].sort_values("t_confirm_ns")
-    before_fault_conf = conf_acked[conf_acked["t_confirm_ns"] <= t_f_ns]
-    after_fault_conf = conf_acked[conf_acked["t_confirm_ns"] > t_f_ns]
-
-    t_last_conf_ns = before_fault_conf["t_confirm_ns"].max() if not before_fault_conf.empty else t_f_ns
-    outage_start_s = (t_last_conf_ns - t0_ns) / 1e9
-
-    never_resumed = False
-    outage_s: float | None = 0.0
-    outage_censored_s: float | None = None
-    t_publish_resumed_s: float | None = 0.0
-
-    if after_fault_conf.empty:
-        never_resumed = True
-        outage_s = None
-        outage_censored_s = (producers_stop_ns - t_last_conf_ns) / 1e9
-        t_publish_resumed_s = None
-    else:
-        t_first_conf_after_ns = after_fault_conf["t_confirm_ns"].min()
-        gap_after_s = (t_first_conf_after_ns - t_last_conf_ns) / 1e9
-        if gap_after_s < G_s:
-            outage_s = 0.0
-            t_publish_resumed_s = 0.0
-        else:
-            outage_s = gap_after_s
-            t_publish_resumed_s = (t_first_conf_after_ns - t_f_ns) / 1e9
-
-    # 3. R2: Consumer Stall Duration
-    consume_stall_s: float | None = 0.0
-    t_consume_resumed_s: float | None = 0.0
-    no_dip = False
-
-    if not deliv.empty:
-        first_deliv = deliv[deliv["redelivered"] == False].sort_values("t_recv_ns")
-        before_deliv = first_deliv[first_deliv["t_recv_ns"] <= t_f_ns]
-        after_deliv = first_deliv[first_deliv["t_recv_ns"] > t_f_ns]
-
-        if not before_deliv.empty and not after_deliv.empty:
-            t_last_recv = before_deliv["t_recv_ns"].max()
-            t_first_recv_after = after_deliv["t_recv_ns"].min()
-            stall_s = (t_first_recv_after - t_last_recv) / 1e9
-            if stall_s >= G_s:
-                consume_stall_s = (t_first_recv_after - t_f_ns) / 1e9
-                t_consume_resumed_s = (t_first_recv_after - t_f_ns) / 1e9
-            else:
-                consume_stall_s = 0.0
-                t_consume_resumed_s = 0.0
-                no_dip = True
-        elif before_deliv.empty and after_deliv.empty:
-            no_dip = True
-        elif after_deliv.empty:
-            consume_stall_s = (producers_stop_ns - t_f_ns) / 1e9
-            t_consume_resumed_s = None
-    else:
-        no_dip = True
-
-    # 4. R3: Throughput Recovery Time (return to 0.9 * baseline)
-    never_recovered = False
-    t_recovered_s: float | None = 0.0
-
-    if not deliv.empty:
-        first_deliv = deliv[deliv["redelivered"] == False]
-        # Pre-fault rate B over last 10s before fault
-        pre_deliv = first_deliv[(first_deliv["t_recv_ns"] < t_f_ns) & (first_deliv["t_recv_ns"] >= t_f_ns - int(10e9))]
-        B = len(pre_deliv) / 10.0 if not pre_deliv.empty else 100.0
-
-        # Post-fault deliveries before publishes end
-        max_pub_t = pub["t_send_ns"].max() if not pub.empty else producers_stop_ns
-        t_end_post_ns = min(producers_stop_ns, max_pub_t)
-        post_deliv = first_deliv[(first_deliv["t_recv_ns"] >= t_f_ns) & (first_deliv["t_recv_ns"] <= t_end_post_ns + int(1e9))]
-        total_post_s = max(1, int(np.ceil((t_end_post_ns - t_f_ns) / 1e9)))
-
-        # Compute per-second rate post-fault
-        post_counts = {s: 0 for s in range(total_post_s)}
-        if not post_deliv.empty:
-            post_sec = (post_deliv["t_recv_ns"] - t_f_ns) // int(1e9)
-            for s, c in post_sec.value_counts().items():
-                if s in post_counts:
-                    post_counts[s] = c
-
-        # Check if rate stayed below 0.9 * B for at least ceil(G_s) consecutive seconds or if there was a confirm/consume stall >= G_s
-        had_dip = (outage_s is not None and outage_s >= G_s) or (consume_stall_s is not None and consume_stall_s >= G_s)
-        if not had_dip:
-            # Check for sustained throughput drop >= max(2, int(ceil(G_s))) seconds
-            sustained_drop = 0
-            required_drop_s = max(2, int(np.ceil(G_s)))
-            for s in range(total_post_s):
-                if post_counts.get(s, 0) < 0.9 * B:
-                    sustained_drop += 1
-                    if sustained_drop >= required_drop_s:
-                        had_dip = True
-                        break
-                else:
-                    sustained_drop = 0
-
-        if not had_dip and not never_resumed:
-            no_dip = True
-            t_recovered_s = 0.0
-            outage_s = 0.0
-        else:
-            no_dip = False
-            # Find first second where rate recovers to >= 0.9 * B
-            recovered_sec = None
-            stall_offset = int(np.floor(consume_stall_s or 0.0))
-            for s in range(stall_offset, total_post_s):
-                if post_counts.get(s, 0) >= 0.9 * B:
-                    recovered_sec = s
-                    break
-
-            if recovered_sec is not None and not never_resumed:
-                t_recovered_s = float(recovered_sec)
-                never_recovered = False
-            else:
-                never_recovered = True
-                t_recovered_s = None
-    elif never_resumed:
-        never_recovered = True
-        t_recovered_s = None
-
-    # 5. R4: Queue Backlog Drained Time
-    no_backlog = False
-    t_drained_s: float | None = 0.0
-
-    if not run.queue.empty:
-        post_q = run.queue[run.queue["t_ns"] >= t_f_ns].sort_values("t_ns")
-        if post_q.empty or (post_q["messages_ready"] == 0.0).all():
-            no_backlog = True
-            t_drained_s = 0.0
-        else:
-            # Look for first time ready returned to 0 after rising
-            had_rise = (post_q["messages_ready"] > 0).any()
-            if not had_rise:
-                no_backlog = True
-                t_drained_s = 0.0
-            else:
-                zero_after_rise = post_q[(post_q["t_ns"] > t_f_ns + int(1e9)) & (post_q["messages_ready"] == 0.0)]
-                if not zero_after_rise.empty:
-                    t_zero_ns = zero_after_rise.iloc[0]["t_ns"]
-                    t_drained_s = (t_zero_ns - t_f_ns) / 1e9
-                else:
-                    t_drained_s = None
-    else:
-        no_backlog = True
-
-    # 6. Fault invisible summary
-    fault_invisible = bool((outage_s == 0.0) and no_dip and (no_backlog or t_drained_s == 0.0))
-
-    return {
-        "outage_start": outage_start_s,
-        "outage_s": outage_s,
-        "outage_censored_s": outage_censored_s,
-        "t_publish_resumed_s": t_publish_resumed_s,
-        "consume_stall_s": consume_stall_s,
-        "t_consume_resumed_s": t_consume_resumed_s,
-        "t_recovered_s": t_recovered_s,
-        "t_drained_s": t_drained_s,
-        "never_resumed": never_resumed,
-        "never_recovered": never_recovered,
-        "no_dip": no_dip,
-        "no_backlog": no_backlog,
-        "fault_invisible": fault_invisible,
+    rec: dict[str, Any] = {
+        "t_f_rel_s": t.rel(t_f),
+        "fault_invisible": False,
+        "never_resumed": False,
+        "outage_start_s": None,
+        "outage_end_s": None,
+        "outage_s": None,
+        "outage_censored_s": None,
+        "t_publish_resumed_s": None,
+        "consume_stall_s": 0.0,
+        "t_consume_resumed_s": None,
+        "consume_never_resumed": False,
+        "no_dip": False,
+        "never_recovered": False,
+        "t_recovered_s": None,
+        "no_backlog": False,
+        "t_drained_s": None,
+        "client_reconnect_s": None,
     }
+
+    # ---------------------------------------------------------------- R1 client-visible outage
+    acked = pub[pub["outcome"] == OUTCOME_ACKED]
+    confirms = acked["t_confirm_ns"].to_numpy(np.int64)
+    G = gap_threshold_ns(confirms, p_start, t_f)
+    rec["G_s"] = G / NS
+
+    candidates: list[int] = []
+    if not ev.empty:
+        lost_ev = ev[(ev["event"] == "connection_lost") & (ev["t_ns"] >= t_f)]
+        if not lost_ev.empty:
+            candidates.append(int(lost_ev["t_ns"].min()))
+    bad = pub[pub["outcome"].isin([OUTCOME_NACKED, OUTCOME_UNKNOWN, OUTCOME_RETURNED]) & (pub["t_send_ns"] >= t_f)]
+    if not bad.empty:
+        candidates.append(int(bad["t_send_ns"].min()))
+    first_failure = min(candidates) if candidates else None
+
+    gap = largest_gap(confirms, t_stop, t_f, G)
+    gap_start = gap[0] if gap else None
+    starts = [x for x in (first_failure, gap_start) if x is not None]
+    if not starts:
+        rec["fault_invisible"] = True
+        rec["outage_s"] = 0.0
+    else:
+        outage_start = min(starts)
+        rec["outage_start_s"] = (outage_start - t_f) / NS
+        after = acked[(acked["t_send_ns"] >= outage_start) & (acked["t_confirm_ns"] > outage_start)]
+        never = after.empty or (gap is not None and gap[2] and gap_start == outage_start)
+        if never:
+            rec["never_resumed"] = True
+            rec["outage_censored_s"] = (t_stop - outage_start) / NS
+        else:
+            outage_end = int(after["t_confirm_ns"].min())
+            rec["outage_end_s"] = (outage_end - t_f) / NS
+            rec["outage_s"] = (outage_end - outage_start) / NS
+            rec["t_publish_resumed_s"] = (outage_end - t_f) / NS
+
+    # ---------------------------------------------------------------- R2 consume resume
+    fd = first_deliveries(run.deliv)["t_recv_ns"].to_numpy(np.int64)
+    Gc = gap_threshold_ns(fd, p_start, t_f)
+    rec["G_c_s"] = Gc / NS
+    cgap = largest_gap(fd, t_drain, t_f, Gc, start_before=t_stop - Gc)
+    if cgap is not None:
+        a, b, is_sentinel = cgap
+        rec["consume_stall_s"] = (b - a) / NS
+        if is_sentinel:
+            rec["consume_never_resumed"] = True
+        else:
+            rec["t_consume_resumed_s"] = (b - t_f) / NS
+
+    # ---------------------------------------------------------------- R3 throughput recovery
+    consumed = bin_rates(run)["consumed"].to_numpy()
+    t_f_rel = t.rel(t_f)
+    t_stop_rel = t.rel(t_stop)
+    p_lo = t_f_rel - PRE_FAULT_S
+    p_bins = [k for k in range(len(consumed)) if k >= p_lo and k + 1 <= t_f_rel]
+    B = float(np.median(consumed[p_bins])) if p_bins else 0.0
+    rec["B_msg_s"] = B
+    level = 0.9 * B
+    d = None
+    for k in range(max(0, int(np.floor(t_f_rel))), len(consumed)):
+        if k >= t_stop_rel:
+            break
+        if consumed[k] < level:
+            d = k
+            break
+    if d is None:
+        rec["no_dip"] = True
+        rec["t_recovered_s"] = 0.0
+    else:
+        found = None
+        # bins k..k+4 must lie fully inside [t_f_rel, t_stop_rel)
+        for k in range(d + 1, len(consumed) - 4):
+            if k + 5 > t_stop_rel:
+                break
+            if k < t_f_rel:
+                continue
+            if all(consumed[k + i] >= level for i in range(5)):
+                found = k
+                break
+        if found is None:
+            rec["never_recovered"] = True
+        else:
+            rec["t_recovered_s"] = found - t_f_rel
+
+    # ---------------------------------------------------------------- R4 backlog drained
+    depth = queue_depth(run)
+    if not depth.empty:
+        pre = depth[(depth["t_ns"] >= p_start) & (depth["t_ns"] < t_f)]["depth"]
+        p_depth = float(np.median(pre)) if len(pre) else 0.0
+        threshold = p_depth + max(10.0, 0.02 * B)
+        post = depth[depth["t_ns"] >= t_f].reset_index(drop=True)
+        if post.empty or not (post["depth"] > threshold).any():
+            rec["no_backlog"] = True
+            rec["t_drained_s"] = 0.0
+        else:
+            peak_i = int(post["depth"].to_numpy().argmax())
+            below = (post["depth"] <= threshold).to_numpy()
+            for i in range(peak_i + 1, len(post) - 2):
+                if below[i] and below[i + 1] and below[i + 2]:
+                    rec["t_drained_s"] = (int(post["t_ns"].iloc[i]) - t_f) / NS
+                    break
+    else:
+        rec["no_depth_samples"] = True
+
+    # ---------------------------------------------------------------- client reconnect (context)
+    if not ev.empty and (ev[(ev["event"] == "connection_lost") & (ev["t_ns"] >= t_f)]).shape[0]:
+        restored = ev[(ev["event"] == "connection_restored") & (ev["t_ns"] >= t_f)]
+        if not restored.empty:
+            rec["client_reconnect_s"] = (int(restored["t_ns"].min()) - t_f) / NS
+
+    acc = account(run)
+    for k in ("lost", "unknown", "duplicates", "delivery_ratio"):
+        rec[k] = acc[k]
+    return rec

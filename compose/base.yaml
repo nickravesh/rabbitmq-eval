@@ -21,6 +21,7 @@ services:
       BROKER_CPUS: "${BROKER_CPUS:-1.5}"
       BROKER_MEM: "${BROKER_MEM:-2g}"
       BENCH_CPUS: "${BENCH_CPUS:-3}"
+      BENCH_MEM: "${BENCH_MEM:-3g}"
       RATE_SCALE: "${RATE_SCALE:-1.0}"
       RABBITMQ_IMAGE: "${RABBITMQ_IMAGE}"
       PERFTEST_IMAGE: "${PERFTEST_IMAGE}"
@@ -34,4 +35,6 @@ services:
       - ./scripts:/app/scripts
       - ./docs:/app/docs
       - ./pyproject.toml:/app/pyproject.toml:ro
+      - ./compose:/app/compose:ro
+      - ./docker:/app/docker:ro
       - /var/run/docker.sock:/var/run/docker.sock

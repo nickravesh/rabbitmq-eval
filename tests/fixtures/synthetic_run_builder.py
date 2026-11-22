@@ -163,9 +163,11 @@ def build_default_meta(
     status: str = "ok",
     flags: list[str] | None = None,
     t0_ns: int = 1_000_000_000_000,
+    bench_cpus: float = 3.0,
 ) -> dict[str, Any]:
-    """Build a comprehensive meta.json dictionary conforming to §4.6."""
+    """meta.json in the §4.6 layout (``config`` = resolved RunConfig, ``timing`` = instants)."""
     return {
+        "schema_version": 1,
         "run_id": run_id,
         "experiment": experiment,
         "config_id": config_id,
@@ -176,49 +178,49 @@ def build_default_meta(
         "status": status,
         "flags": flags or [],
         "drain_status": drain_status,
-        "spec": {
-            "name": experiment,
+        "config": {
+            "config_id": config_id,
+            "label": label,
             "topology": topology,
-            "queue": {
-                "type": queue_type,
-                "count": 1,
-                "home_node": "rabbit1",
-            },
+            "tool": tool,
+            "queue": {"type": queue_type, "count": 1, "home_node": "rabbit1", "delivery_limit": 20},
             "workload": {
                 "producers": producers,
                 "consumers": consumers,
                 "rate_total": rate_total,
                 "size_bytes": size_bytes,
+                "pattern": "steady",
                 "confirms": confirms,
                 "persistent": persistent,
+                "max_inflight": 2000,
+                "confirm_timeout_s": 10.0,
                 "ack": ack,
                 "prefetch": prefetch,
+                "processing_ms": 0.0,
             },
             "phases": {
                 "warmup_s": warmup_s,
                 "duration_s": duration_s,
-                "drain_timeout_s": 30.0,
+                "pre_fault_s": None,
+                "post_fault_s": None,
+                "drain_timeout_s": 60.0,
+            },
+            "fault": None,
+            "sustain": None,
+        },
+        "timing": {
+            "t_start_ns": t0_ns,
+            "t_fault_ns": None,
+            "marks_ns": {
+                "warmup_end": t0_ns + int(warmup_s * 1e9),
+                "producers_stop": t0_ns + int((warmup_s + duration_s) * 1e9),
+                "drain_done": t0_ns + int((warmup_s + duration_s + 5.0) * 1e9),
             },
         },
-        "t_marks": {
-            "t0_ns": t0_ns,
-            "t_start_ns": t0_ns,
-            "warmup_end_ns": t0_ns + int(warmup_s * 1e9),
-            "producers_stop_ns": t0_ns + int((warmup_s + duration_s) * 1e9),
-            "drain_done_ns": t0_ns + int((warmup_s + duration_s + 5.0) * 1e9),
-        },
-        "host": {
-            "cpu_model": "Apple M-Series",
-            "cores": 8,
-            "docker_vm": {"cpus": 4, "memory_bytes": 4294967296},
-        },
-        "software": {
-            "rmqbench_version": "1.0.0",
-            "git_commit": "abcdef123456",
-            "python_version": "3.15.2",
-            "rabbitmq_version": "4.4.1",
-            "erlang_version": "29.1.2",
-        },
+        "resources": {"bench_cpus": bench_cpus, "broker_cpus": 1.5, "rate_scale": 1.0},
+        "host": {"docker_vm": {"ncpu": 10, "mem_bytes": 8_000_000_000, "kernel": "synthetic"}},
+        "software": {"rmqbench_version": "1.0.0", "git_commit": "abcdef123456", "git_dirty": False},
+        "workers": {"producers": producers, "consumers": consumers, "counters": {}},
     }
 
 
@@ -284,33 +286,64 @@ class SyntheticRunBuilder:
         self.container_rows: list[dict[str, Any]] = []
         self.worker_rows: list[dict[str, Any]] = []
 
+    @property
+    def t0(self) -> int:
+        return int(self.meta["timing"]["t_start_ns"])
+
     def set_workload(
         self,
         rate_total: float = 1000.0,
         warmup_s: float = 15.0,
         duration_s: float = 60.0,
-        drain_timeout_s: float = 30.0,
+        drain_timeout_s: float = 60.0,
         producers: int = 1,
         consumers: int = 1,
         confirms: bool = True,
         persistent: bool = True,
         queue_type: str = "classic",
         drain_status: str = "complete",
+        max_inflight: int = 2000,
+        queue_count: int = 1,
     ) -> SyntheticRunBuilder:
-        self.meta["spec"]["workload"]["rate_total"] = rate_total
-        self.meta["spec"]["workload"]["warmup_s"] = warmup_s
-        self.meta["spec"]["workload"]["duration_s"] = duration_s
-        self.meta["spec"]["phases"]["duration_s"] = duration_s
-        self.meta["spec"]["phases"]["drain_timeout_s"] = drain_timeout_s
-        self.meta["spec"]["workload"]["producers"] = producers
-        self.meta["spec"]["workload"]["consumers"] = consumers
-        self.meta["spec"]["workload"]["confirms"] = confirms
-        self.meta["spec"]["workload"]["persistent"] = persistent
-        self.meta["spec"]["queue"]["type"] = queue_type
+        cfg = self.meta["config"]
+        wl = cfg["workload"]
+        wl.update(rate_total=rate_total, producers=producers, consumers=consumers, confirms=confirms,
+                  persistent=persistent, max_inflight=max_inflight)
+        cfg["queue"]["type"] = queue_type
+        cfg["queue"]["count"] = queue_count
+        cfg["phases"].update(warmup_s=warmup_s, duration_s=duration_s, drain_timeout_s=drain_timeout_s)
         self.meta["drain_status"] = drain_status
-        t0 = self.meta["t_marks"]["t0_ns"]
-        self.meta["t_marks"]["warmup_end_ns"] = t0 + int(warmup_s * 1e9)
-        self.meta["t_marks"]["producers_stop_ns"] = t0 + int((warmup_s + duration_s) * 1e9)
+        self.meta["workers"].update(producers=producers, consumers=consumers)
+        t0 = self.t0
+        marks = self.meta["timing"]["marks_ns"]
+        marks["warmup_end"] = t0 + int(warmup_s * 1e9)
+        marks["producers_stop"] = t0 + int((warmup_s + duration_s) * 1e9)
+        marks["drain_done"] = t0 + int((warmup_s + duration_s + 5.0) * 1e9)
+        return self
+
+    def set_fault(
+        self,
+        t_fault_s: float,
+        t_stop_s: float,
+        t_drain_s: float | None = None,
+        name: str = "kill-home-node",
+        warmup_s: float = 15.0,
+    ) -> SyntheticRunBuilder:
+        """Make this a fault run: fault at t0 + t_fault_s, producers stop at t0 + t_stop_s (relative seconds)."""
+        t0 = self.t0
+        cfg = self.meta["config"]
+        cfg["fault"] = {"name": name, "trigger": "auto", "steps": [{"at_s": 0, "action": "kill", "target": "home"}]}
+        cfg["phases"].update(warmup_s=warmup_s, duration_s=None, pre_fault_s=t_fault_s - warmup_s,
+                             post_fault_s=t_stop_s - t_fault_s)
+        self.meta["timing"]["t_fault_ns"] = t0 + int(round(t_fault_s * 1e9))
+        marks = self.meta["timing"]["marks_ns"]
+        marks["warmup_end"] = t0 + int(round(warmup_s * 1e9))
+        marks["producers_stop"] = t0 + int(round(t_stop_s * 1e9))
+        marks["drain_done"] = t0 + int(round((t_drain_s if t_drain_s is not None else t_stop_s + 5) * 1e9))
+        return self
+
+    def set_unexpected(self, consumer_id: int, count: int) -> SyntheticRunBuilder:
+        self.meta["workers"]["counters"][f"consumer-{consumer_id}"] = {"delivered": 0, "unexpected": count, "ack_failed": 0}
         return self
 
     def add_pub_row(
@@ -448,6 +481,23 @@ class SyntheticRunBuilder:
             "delivered": float(delivered),
             "ack_failed": float(ack_failed),
             "link_state": link_state,
+        })
+        return self
+
+    def add_container_stat(
+        self,
+        t_ns: int,
+        container: str = "bench",
+        cpu_pct: float = 10.0,
+        mem_usage_bytes: int = 100_000_000,
+        mem_limit_bytes: int = 3_000_000_000,
+    ) -> SyntheticRunBuilder:
+        self.container_rows.append({
+            "t_ns": np.int64(t_ns),
+            "container": container,
+            "cpu_pct": float(cpu_pct),
+            "mem_usage_bytes": np.int64(mem_usage_bytes),
+            "mem_limit_bytes": np.int64(mem_limit_bytes),
         })
         return self
 

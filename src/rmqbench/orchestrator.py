@@ -20,9 +20,9 @@ from rmqbench.collect.sampler import Sampler
 from rmqbench.environment import BrokerEnvironment, EnvMismatch
 from rmqbench.env import RuntimeEnv, load_runtime_env
 from rmqbench.faults.injector import FaultInjector
-from rmqbench.faults.queue_info import queue_info
+from rmqbench.faults.queue_info import QueueInfoUnavailable, queue_info
 from rmqbench.faults.toxiproxy import ToxiproxyClient
-from rmqbench.metrics.flags import run_flags
+from rmqbench.metrics.flags import is_valid, run_flags
 from rmqbench.metrics.load import load_run
 from rmqbench.plan import RunItem
 from rmqbench.workload.consumer import ConsumerConfig, run_consumer
@@ -71,6 +71,49 @@ def _resolve_endpoints(
     return endpoints
 
 
+def _worker_counters(run_dir: Path, unexpected_by_consumer: list[int]) -> dict[str, Any]:
+    """Per-worker counters for meta.json (§4.6), taken from the files the workers wrote."""
+    import pandas as pd
+
+    out: dict[str, Any] = {}
+
+    def _stat_max(path: Path, col: str) -> int | None:
+        if not path.exists():
+            return None
+        try:
+            v = pd.read_csv(path, usecols=[col])[col].max()
+        except (ValueError, KeyError):
+            return None
+        return None if pd.isna(v) else int(v)
+
+    for pq in sorted(run_dir.glob("producer-*.parquet")):
+        i = pq.stem.split("-", 1)[1]
+        oc = pd.read_parquet(pq, columns=["outcome"])["outcome"]
+        out[f"producer-{i}"] = {
+            "sent": int(len(oc)),
+            "acked": int((oc == 1).sum()),
+            "nacked": int((oc == 2).sum()),
+            "unknown": int((oc == 3).sum()),
+            "unconfirmed": int((oc == 4).sum()),
+            "returned": int((oc == 5).sum()),
+            "skipped_slots": _stat_max(run_dir / f"worker_stats-producer{i}.csv", "skipped_slots"),
+        }
+    consumer_ids = sorted({
+        int(p.name.split("-", 1)[1].split(".")[0]) for p in run_dir.glob("consumer-*.part*.parquet")
+    } | set(range(len(unexpected_by_consumer))))
+    for i in consumer_ids:
+        delivered = sum(
+            int(pd.read_parquet(p, columns=["seq"]).shape[0])
+            for p in run_dir.glob(f"consumer-{i}.part*.parquet")
+        )
+        out[f"consumer-{i}"] = {
+            "delivered": delivered,
+            "unexpected": int(unexpected_by_consumer[i]) if i < len(unexpected_by_consumer) else 0,
+            "ack_failed": _stat_max(run_dir / f"worker_stats-consumer{i}.csv", "ack_failed"),
+        }
+    return out
+
+
 class RunOrchestrator:
     """Manages pre-flight reset, warmup, measurement, drain, and log flush per §2.6."""
 
@@ -94,6 +137,39 @@ class RunOrchestrator:
         self.results_dir = Path(results_dir)
         self.cooldown_s = cooldown_s
 
+    def _drain(
+        self,
+        ctl: WorkerControl,
+        queue_names: list[str],
+        nodes: list[str],
+        home_node: str,
+        timeout_s: float,
+    ) -> str:
+        """Drain rule of §5.4.
+
+        Complete when ready+unacked summed over all queues is 0 for 3 consecutive
+        successful 1-s polls *and* no delivery happened in the last 3 s. Polls where
+        a queue is unreachable do not count (and do not reset the streak).
+        """
+        deadline = time.monotonic() + timeout_s
+        streak = 0
+        while time.monotonic() < deadline:
+            t_poll = time.monotonic()
+            try:
+                depth = 0
+                for qn in queue_names:
+                    qi = queue_info(self.env, qn, via_node=home_node, nodes=nodes, timeout_s=0.8)
+                    depth += qi.messages_ready + qi.messages_unacked
+            except QueueInfoUnavailable:
+                depth = None
+            if depth is not None:
+                streak = streak + 1 if depth == 0 else 0
+                quiet_ns = time.monotonic_ns() - ctl.last_recv_ns.value
+                if streak >= 3 and quiet_ns >= 3_000_000_000:
+                    return "complete"
+            time.sleep(max(0.0, 1.0 - (time.monotonic() - t_poll)))
+        return "timeout"
+
     def run_one(self, item: RunItem) -> RunResult:
         """Execute a single planned run item end-to-end per §2.6."""
         run_dir = self.results_dir / item.experiment / item.config.config_id / f"rep{item.rep}"
@@ -111,8 +187,14 @@ class RunOrchestrator:
 
         flags: list[str] = []
         timings: dict[str, Any] = {}
-        t_marks: dict[str, Any] = {}
-        drain_status = "complete"
+        marks: dict[str, int] = {}
+        run_t_start_ns: int | None = None
+        run_t_fault_ns: int | None = None
+        unexpected_by_consumer: list[int] = []
+        drain_status = "n/a"
+        sampler: Sampler | None = None
+        producer_procs: list[mp.Process] = []
+        consumer_procs: dict[int, mp.Process] = {}
 
         # Initialize BrokerEnvironment
         benv = BrokerEnvironment(
@@ -129,6 +211,22 @@ class RunOrchestrator:
 
             # Step 2: Declare topology
             topo = benv.declare_topology(cfg=item.config)
+
+            # Partial meta.json at start so a crashed run still has context (§4.6)
+            meta = collect_meta(
+                cfg=item.config,
+                env=self.env,
+                benv=benv,
+                run_id=item.run_id,
+                rep=item.rep,
+                order=item.order,
+                spec_path=getattr(item, "spec_path", ""),
+                spec_sha256=getattr(item, "spec_sha256", ""),
+                plan_seed=getattr(item, "plan_seed", None),
+                experiment=item.experiment,
+                docker_client=self.docker_client,
+            )
+            (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
             # Step 3: Handle perftest tool
             if item.config.tool == "perftest":
@@ -169,35 +267,19 @@ class RunOrchestrator:
                 output_dir=run_dir,
                 nodes=benv.nodes,
                 queues=queue_names,
-                containers=benv.nodes,
+                containers=[*benv.nodes, "bench"],
                 interval_s=1.0,
                 docker_client=self.docker_client,
                 env=self.env,
             )
             sampler.start()
 
-            if not live_broker and self.docker_client is None:
-                # Synthetic/mock execution for offline unit test environments
-                t_start_ns = time.monotonic_ns() + int(0.01 * 1e9)
-                ctl.t_start_ns.value = t_start_ns
-                events.emit("worker_ready", role="producer", worker_id=0)
-                events.emit("worker_ready", role="consumer", worker_id=0)
-                events.emit("t_start")
-                warmup_s = item.config.phases.warmup_s
-                duration_s = item.config.phases.duration_s or 10.0
-                time.sleep(0.02)
-                events.emit("warmup_end")
-                events.emit("producers_stop")
-                events.emit("drain_start")
-                events.emit("drain_done", status="complete")
-                t_marks = {
-                    "t0_ns": t_start_ns,
-                    "warmup_end_ns": t_start_ns + int(warmup_s * 1e9),
-                    "producers_stop_ns": t_start_ns + int((warmup_s + duration_s) * 1e9),
-                }
-            else:
+            if not live_broker:
+                raise RuntimeError(
+                    f"broker endpoint {p_endpoints[0][0]}:{p_endpoints[0][1]} is not reachable"
+                )
+            if True:
                 # Live production execution with genuine spawned processes
-                consumer_procs: dict[int, mp.Process] = {}
                 consumer_parts: dict[int, int] = {}
 
                 def spawn_consumer_worker(idx: int) -> None:
@@ -225,7 +307,6 @@ class RunOrchestrator:
                 for c_id in range(n_consumers):
                     spawn_consumer_worker(c_id)
 
-                producer_procs: list[mp.Process] = []
                 rate_prof = RateProfile.from_workload(
                     item.config.workload,
                     n_producers=n_producers,
@@ -261,14 +342,17 @@ class RunOrchestrator:
                 # Step 4c: Set t_start_ns 2 seconds in the future
                 t_start_ns = time.monotonic_ns() + int(2.0 * 1e9)
                 ctl.t_start_ns.value = t_start_ns
-                events.emit("t_start")
+                now_ns = time.monotonic_ns()
+                if t_start_ns > now_ns:
+                    time.sleep((t_start_ns - now_ns) / 1e9)
+                events.emit("t_start", t_start_ns=t_start_ns)
 
                 # Step 5: Warmup phase
                 warmup_end_ns = t_start_ns + int(item.config.phases.warmup_s * 1e9)
                 now_ns = time.monotonic_ns()
                 if warmup_end_ns > now_ns:
                     time.sleep((warmup_end_ns - now_ns) / 1e9)
-                events.emit("warmup_end")
+                marks["warmup_end"] = events.emit("warmup_end")
 
                 # Step 6: Measurement & Fault Schedule
                 t_fault_ns: int | None = None
@@ -292,8 +376,7 @@ class RunOrchestrator:
 
                     # Step 0 of fault
                     step0 = item.config.fault.steps[0]
-                    t_fault_ns = time.monotonic_ns()
-                    events.emit("t_fault")
+                    t_fault_ns = events.emit("t_fault")
                     producers_stop_at_ns = t_fault_ns + int(post_fault_s * 1e9)
                     ctl.producers_stop_at_ns.value = producers_stop_at_ns
 
@@ -330,28 +413,19 @@ class RunOrchestrator:
                         p.terminate()
                         flags.append("worker_hung")
 
-                events.emit("producers_stop")
+                events.emit("producers_stop", scheduled_ns=int(ctl.producers_stop_at_ns.value))
+                # t_stop of §5.5 is the instant producers stop sending (the schedule), not
+                # the moment their processes finished awaiting pending confirms.
+                marks["producers_stop"] = int(ctl.producers_stop_at_ns.value)
 
-                # Step 8: Backlog drain
+                # Step 8: Backlog drain (§5.4)
                 ctl.request_drain()
-                events.emit("drain_start")
-
-                empty_consecutive = 0
-                drain_deadline = time.monotonic() + item.config.phases.drain_timeout_s
-                while time.monotonic() < drain_deadline:
-                    info = queue_info(self.env, queue_names[0], via_node=item.config.queue.home_node)
-                    if info.messages_ready + info.messages_unacked == 0:
-                        empty_consecutive += 1
-                        if empty_consecutive >= 3:
-                            drain_status = "complete"
-                            break
-                    else:
-                        empty_consecutive = 0
-                    time.sleep(1.0)
-                else:
-                    drain_status = "timeout"
-
-                events.emit("drain_done", status=drain_status)
+                marks["drain_start"] = events.emit("drain_start")
+                drain_status = self._drain(
+                    ctl, queue_names, benv.nodes, item.config.queue.home_node,
+                    item.config.phases.drain_timeout_s,
+                )
+                marks["drain_done"] = events.emit("drain_done", status=drain_status)
 
                 ctl.request_stop()
                 for c_id, p in list(consumer_procs.items()):
@@ -360,16 +434,13 @@ class RunOrchestrator:
                         p.terminate()
                         flags.append("worker_hung")
 
-                t_marks = {
-                    "t0_ns": t_start_ns,
-                    "warmup_end_ns": warmup_end_ns,
-                    "producers_stop_ns": ctl.producers_stop_at_ns.value,
-                }
-                if t_fault_ns is not None:
-                    t_marks["t_fault_ns"] = t_fault_ns
+                run_t_start_ns = t_start_ns
+                run_t_fault_ns = t_fault_ns
+                unexpected_by_consumer = list(ctl.unexpected)
 
             # Stop telemetry sampler
             sampler.stop()
+            sampler = None
 
             # Step 9: Save broker logs
             for node in benv.nodes:
@@ -385,37 +456,35 @@ class RunOrchestrator:
                     log_file.write_text(f"broker {node} logs placeholder\n", encoding="utf-8")
 
             # Finalize metadata with drain_status
-            meta = collect_meta(
-                cfg=item.config,
-                env=self.env,
-                benv=benv,
-                run_id=item.run_id,
-                rep=item.rep,
-                order=item.order,
-                spec_path=getattr(item, "spec_path", ""),
-                spec_sha256=getattr(item, "spec_sha256", ""),
-                plan_seed=getattr(item, "plan_seed", 42),
-            )
+            marks["run_end"] = time.monotonic_ns()
+            q_info: dict[str, Any] = {}
+            for qn in queue_names:
+                try:
+                    qi = queue_info(self.env, qn, via_node=item.config.queue.home_node, nodes=benv.nodes)
+                    q_info[qn] = {"type": qi.type, "leader": qi.leader_or_node, "members": qi.members}
+                except QueueInfoUnavailable as e:
+                    q_info[qn] = {"error": str(e)}
             finalize_meta(
                 meta,
                 status="ok",
                 flags=flags,
                 drain_status=drain_status,
-                t_marks=t_marks,
+                t_start_ns=run_t_start_ns,
+                t_fault_ns=run_t_fault_ns,
+                marks_ns=marks,
+                reset_s=reset_timings,
+                queue_info=q_info,
+                workers_counters=_worker_counters(run_dir, unexpected_by_consumer),
             )
             (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-            # Check flags via load_run now that meta.json exists with drain_status
-            try:
-                run_data = load_run(run_dir)
-                computed_flags = run_flags(run_data)
-                for f in computed_flags:
-                    if f not in flags:
-                        flags.append(f)
-                meta["flags"] = flags
-                (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+            # Analysis flags (§5.6) from the raw files just written
+            run_data = load_run(run_dir)
+            for f in run_flags(run_data):
+                if f not in flags:
+                    flags.append(f)
+            meta["flags"] = flags
+            (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
             # Write run_complete.json LAST
             status = "ok"
@@ -423,7 +492,7 @@ class RunOrchestrator:
                 "status": status,
                 "flags": flags,
                 "drain_status": drain_status,
-                "valid": len(flags) == 0,
+                "valid": is_valid(flags, status),
             }
             (run_dir / "run_complete.json").write_text(
                 json.dumps(complete_payload, indent=2), encoding="utf-8"
@@ -449,6 +518,17 @@ class RunOrchestrator:
 
         except Exception as e:
             tb = traceback.format_exc()
+            fail_status = "env_mismatch" if isinstance(e, EnvMismatch) else "failed"
+            if sampler is not None:
+                try:
+                    sampler.stop()
+                except Exception:
+                    pass
+            for proc in [*producer_procs, *consumer_procs.values()]:
+                if proc.is_alive():
+                    proc.terminate()
+                    proc.join(timeout=5.0)
+            fail_flags = ["env_mismatch"] if fail_status == "env_mismatch" else ["run_failed"]
             logger.error("Run %s failed: %s\n%s", item.run_id, e, tb)
             try:
                 events.emit("run_failed", error=str(e), traceback=tb)
@@ -457,9 +537,9 @@ class RunOrchestrator:
 
             # Write run_complete.json with failed status
             complete_payload = {
-                "status": "failed",
+                "status": fail_status,
                 "error": str(e),
-                "flags": ["run_failed"],
+                "flags": fail_flags,
                 "valid": False,
             }
             try:
@@ -471,8 +551,8 @@ class RunOrchestrator:
 
             return RunResult(
                 run_id=item.run_id,
-                status="failed",
-                flags=["run_failed"],
+                status=fail_status,
+                flags=fail_flags,
                 error=str(e),
                 run_dir=run_dir,
                 timings=timings,

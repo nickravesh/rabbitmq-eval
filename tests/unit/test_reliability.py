@@ -1,7 +1,7 @@
-"""Unit tests for reliability accounting and message bucketing (R1-R7) per §7.1."""
+"""§7.1 R1-R7 (reliability accounting, §5.3)."""
 
-import pandas as pd
-import pytest
+from __future__ import annotations
+
 from rmqbench.metrics.flags import is_valid, run_flags
 from rmqbench.metrics.reliability import account
 from tests.fixtures.synthetic_run_builder import (
@@ -11,198 +11,115 @@ from tests.fixtures.synthetic_run_builder import (
     OUTCOME_UNKNOWN,
     SyntheticRunBuilder,
 )
+from tests.fixtures.synthetic_run_scenarios import ns
 
 
-def test_r1_loss_and_duplicates_accounting(run_builder: SyntheticRunBuilder):
-    """R1: 1 producer, seq 0-99 ACKED. Delivered: 0-89 once, 90-94 twice, 95-99 never. Drain complete.
-
-    lost = 5, duplicates = 5, dup_messages = 5, delivered_distinct = 95, delivery_ratio = 0.95.
-    """
-    run_builder.set_workload(producers=1, consumers=1, confirms=True, drain_status="complete")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    # Publishes: 0-99 all ACKED
-    for seq in range(100):
-        t_send = t0 + seq * 1_000_000
-        run_builder.add_pub_row(seq=seq, t_send_ns=t_send, t_confirm_ns=t_send + 500_000, outcome=OUTCOME_ACKED)
-
-    # Deliveries: 0-89 delivered once
-    for seq in range(90):
-        t_recv = t0 + seq * 1_000_000 + 200_000
-        run_builder.add_deliv_row(seq=seq, t_recv_ns=t_recv, redelivered=False)
-
-    # 90-94 delivered twice
-    for seq in range(90, 95):
-        t_recv1 = t0 + seq * 1_000_000 + 200_000
-        t_recv2 = t0 + seq * 1_000_000 + 400_000
-        run_builder.add_deliv_row(seq=seq, t_recv_ns=t_recv1, redelivered=False)
-        run_builder.add_deliv_row(seq=seq, t_recv_ns=t_recv2, redelivered=True)
-
-    # 95-99 never delivered
-
-    run_data = run_builder.build()
-    res = account(run_data)
-
-    assert res["sent"] == 100
-    assert res["acked"] == 100
-    assert res["delivered_distinct"] == 95
-    assert res["lost"] == 5
-    assert res["duplicates"] == 5
-    assert res["dup_messages"] == 5
-    assert res["delivery_ratio"] == pytest.approx(0.95)
+def r1_builder(drain_status: str = "complete") -> SyntheticRunBuilder:
+    b = SyntheticRunBuilder("r1")
+    b.set_workload(rate_total=10, warmup_s=0, duration_s=10, drain_status=drain_status)
+    for s in range(100):
+        b.add_pub_row(seq=s, t_intended_ns=ns(s / 10), t_send_ns=ns(s / 10), t_confirm_ns=ns(s / 10 + 0.01),
+                      outcome=OUTCOME_ACKED)
+    for s in range(90):
+        b.add_deliv_row(seq=s, t_send_ns=ns(s / 10), t_recv_ns=ns(s / 10 + 0.02))
+    for s in range(90, 95):
+        b.add_deliv_row(seq=s, t_send_ns=ns(s / 10), t_recv_ns=ns(s / 10 + 0.02))
+        b.add_deliv_row(seq=s, t_send_ns=ns(s / 10), t_recv_ns=ns(s / 10 + 1.0), redelivered=True)
+    return b
 
 
-def test_r2_unknown_outcomes_not_counted_as_lost(run_builder: SyntheticRunBuilder):
-    """R2: add seq 100-109 with outcome UNKNOWN, of which 3 delivered.
-
-    unknown_delivered = 3, unknown_undelivered = 7, lost is still 5.
-    """
-    test_r1_loss_and_duplicates_accounting(run_builder)
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    # Add seq 100-109 as UNKNOWN
-    for seq in range(100, 110):
-        t_send = t0 + seq * 1_000_000
-        run_builder.add_pub_row(seq=seq, t_send_ns=t_send, t_confirm_ns=0, outcome=OUTCOME_UNKNOWN)
-
-    # 3 of them delivered (100, 101, 102)
-    for seq in range(100, 103):
-        t_recv = t0 + seq * 1_000_000 + 200_000
-        run_builder.add_deliv_row(seq=seq, t_recv_ns=t_recv, redelivered=False)
-
-    run_data = run_builder.build()
-    res = account(run_data)
-
-    assert res["unknown"] == 10
-    assert res["unknown_delivered"] == 3
-    assert res["unknown_undelivered"] == 7
-    # Crucial property: UNKNOWN messages are NEVER counted as lost
-    assert res["lost"] == 5
+def test_R1_lost_and_duplicates():
+    a = account(r1_builder().build())
+    assert a["lost"] == 5
+    assert a["duplicates"] == 5
+    assert a["dup_messages"] == 5
+    assert a["delivered_distinct"] == 95
+    assert a["delivery_ratio"] == 0.95
+    assert a["redelivered_rows"] == 5
+    assert a["unexpected"] == 0
 
 
-def test_r3_nacked_outcomes_handling(run_builder: SyntheticRunBuilder):
-    """R3: 5 NACKED undelivered + 1 NACKED delivered -> nacked_undelivered = 5, nack_but_delivered = 1."""
-    run_builder.set_workload(producers=1, consumers=1, confirms=True, drain_status="complete")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    # 6 NACKED messages (seq 0-5)
-    for seq in range(6):
-        t_send = t0 + seq * 1_000_000
-        run_builder.add_pub_row(seq=seq, t_send_ns=t_send, t_confirm_ns=t_send + 100_000, outcome=OUTCOME_NACKED)
-
-    # seq 0 delivered (anomaly), seq 1-5 undelivered
-    run_builder.add_deliv_row(seq=0, t_recv_ns=t0 + 200_000)
-
-    run_data = run_builder.build()
-    res = account(run_data)
-
-    assert res["nacked"] == 6
-    assert res["nack_but_delivered"] == 1
-    assert res["nacked_undelivered"] == 5
+def test_R2_unknown_never_lost():
+    b = r1_builder()
+    for s in range(100, 110):
+        b.add_pub_row(seq=s, t_send_ns=ns(10 + s / 100), t_confirm_ns=0, outcome=OUTCOME_UNKNOWN)
+    for s in range(100, 103):
+        b.add_deliv_row(seq=s, t_send_ns=ns(10 + s / 100), t_recv_ns=ns(11))
+    a = account(b.build())
+    assert a["unknown_delivered"] == 3
+    assert a["unknown_undelivered"] == 7
+    assert a["lost"] == 5
 
 
-def test_r4_confirms_disabled_unconfirmed_mode(run_builder: SyntheticRunBuilder):
-    """R4: confirms off: 100 UNCONFIRMED, 97 delivered -> lost = null, lost_unconfirmed_mode = 3, delivery_ratio = 0.97."""
-    run_builder.set_workload(producers=1, consumers=1, confirms=False, drain_status="complete")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    for seq in range(100):
-        t_send = t0 + seq * 1_000_000
-        run_builder.add_pub_row(seq=seq, t_send_ns=t_send, t_confirm_ns=0, outcome=OUTCOME_UNCONFIRMED)
-        if seq < 97:
-            run_builder.add_deliv_row(seq=seq, t_recv_ns=t_send + 100_000)
-
-    run_data = run_builder.build()
-    res = account(run_data)
-
-    assert res["unconfirmed"] == 100
-    assert res["delivered_distinct"] == 97
-    assert res["lost"] is None or pd.isna(res["lost"])
-    assert res["lost_unconfirmed_mode"] == 3
-    assert res["delivery_ratio"] == pytest.approx(0.97)
+def test_R3_nacks():
+    b = r1_builder()
+    for s in range(200, 206):
+        b.add_pub_row(seq=s, t_send_ns=ns(5), t_confirm_ns=ns(5.1), outcome=OUTCOME_NACKED)
+    b.add_deliv_row(seq=205, t_send_ns=ns(5), t_recv_ns=ns(5.2))
+    a = account(b.build())
+    assert a["nacked_undelivered"] == 5
+    assert a["nack_but_delivered"] == 1
 
 
-def test_r5_out_of_order_single_vs_multi_consumer(run_builder: SyntheticRunBuilder):
-    """R5: single consumer, delivery order seq 0,1,3,2,4 -> out_of_order = 1; with two consumers -> null."""
-    # Scenario A: single consumer on the queue
-    run_builder.set_workload(producers=1, consumers=1, confirms=True, drain_status="complete")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    for seq in range(5):
-        run_builder.add_pub_row(seq=seq, t_send_ns=t0 + seq * 1_000_000, outcome=OUTCOME_ACKED)
-
-    # Deliveries in order: 0, 1, 3, 2, 4
-    # Seq 2 arrives after seq 3, so seq 2 is out of order (1 out_of_order message)
-    delivery_seqs = [0, 1, 3, 2, 4]
-    for idx, seq in enumerate(delivery_seqs):
-        run_builder.add_deliv_row(
-            seq=seq,
-            consumer_id=0,
-            t_recv_ns=t0 + (idx + 1) * 1_000_000,
-            redelivered=False,
-        )
-
-    run_data_single = run_builder.build()
-    res_single = account(run_data_single)
-    assert res_single["out_of_order"] == 1
-
-    # Scenario B: two consumers on the queue (competing consumers -> out_of_order is null per §5.3)
-    builder_multi = SyntheticRunBuilder()
-    builder_multi.set_workload(producers=1, consumers=2, confirms=True, drain_status="complete")
-    for seq in range(5):
-        builder_multi.add_pub_row(seq=seq, t_send_ns=t0 + seq * 1_000_000, outcome=OUTCOME_ACKED)
-    for idx, seq in enumerate(delivery_seqs):
-        builder_multi.add_deliv_row(
-            seq=seq,
-            consumer_id=idx % 2,
-            t_recv_ns=t0 + (idx + 1) * 1_000_000,
-            redelivered=False,
-        )
-
-    run_data_multi = builder_multi.build()
-    res_multi = account(run_data_multi)
-    assert res_multi["out_of_order"] is None or pd.isna(res_multi["out_of_order"])
+def test_R4_confirms_off():
+    b = SyntheticRunBuilder("r4")
+    b.set_workload(rate_total=10, warmup_s=0, duration_s=10, confirms=False)
+    for s in range(100):
+        b.add_pub_row(seq=s, t_send_ns=ns(s / 10), t_confirm_ns=0, outcome=OUTCOME_UNCONFIRMED)
+        if s < 97:
+            b.add_deliv_row(seq=s, t_send_ns=ns(s / 10), t_recv_ns=ns(s / 10 + 0.01))
+    a = account(b.build())
+    assert a["lost"] is None
+    assert a["lost_unconfirmed_mode"] == 3
+    assert a["delivery_ratio"] == 0.97
 
 
-def test_r6_drain_timeout_nullifies_lost_and_ratio(run_builder: SyntheticRunBuilder):
-    """R6: R1 setup but drain_status = timeout -> lost = null, delivery_ratio = null, flag drain_incomplete."""
-    # Reuse R1 logic with drain_status = "timeout"
-    run_builder.set_workload(producers=1, consumers=1, confirms=True, drain_status="timeout")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
+def _ooo_builder(consumers: int) -> SyntheticRunBuilder:
+    b = SyntheticRunBuilder("r5")
+    b.set_workload(rate_total=10, warmup_s=0, duration_s=1, consumers=consumers)
+    for s in range(5):
+        b.add_pub_row(seq=s, t_send_ns=ns(s / 10), t_confirm_ns=ns(s / 10 + 0.01))
+    for i, s in enumerate([0, 1, 3, 2, 4]):
+        b.add_deliv_row(seq=s, t_send_ns=ns(s / 10), t_recv_ns=ns(1 + i / 10))
+    return b
 
-    for seq in range(100):
-        t_send = t0 + seq * 1_000_000
-        run_builder.add_pub_row(seq=seq, t_send_ns=t_send, t_confirm_ns=t_send + 500_000, outcome=OUTCOME_ACKED)
-    for seq in range(95):
-        run_builder.add_deliv_row(seq=seq, t_recv_ns=t0 + seq * 1_000_000 + 200_000)
 
-    run_data = run_builder.build()
-    res = account(run_data)
+def test_R5_out_of_order_single_consumer():
+    assert account(_ooo_builder(1).build())["out_of_order"] == 1
 
-    # Incomplete drain must NOT falsely label messages as lost
-    assert res["lost"] is None or pd.isna(res["lost"])
-    assert res["delivery_ratio"] is None or pd.isna(res["delivery_ratio"])
 
-    flags = run_flags(run_data)
+def test_R5_out_of_order_null_with_two_consumers():
+    assert account(_ooo_builder(2).build())["out_of_order"] is None
+
+
+def test_R5_out_of_order_null_after_consumer_crash():
+    b = _ooo_builder(1)
+    b.add_event(ns(0.5), "crash_injected")
+    assert account(b.build())["out_of_order"] is None
+
+
+def test_R6_drain_timeout():
+    run = r1_builder(drain_status="timeout").build()
+    a = account(run)
+    assert a["lost"] is None
+    assert a["delivery_ratio"] is None
+    flags = run_flags(run, a)
     assert "drain_incomplete" in flags
+    assert is_valid(flags)  # drain_incomplete excludes the run from reliability only
 
 
-def test_r7_unexpected_message_invalidates_run(run_builder: SyntheticRunBuilder):
-    """R7: delivery row with key not in the publish log -> unexpected = 1, run invalid."""
-    run_builder.set_workload(producers=1, consumers=1, confirms=True, drain_status="complete")
-    t0 = run_builder.meta["t_marks"]["t0_ns"]
-
-    # Publishes for producer 0, seq 0
-    run_builder.add_pub_row(seq=0, producer_id=0, t_send_ns=t0, outcome=OUTCOME_ACKED)
-
-    # Delivery row with producer_id 99 (never published!)
-    run_builder.add_deliv_row(seq=0, producer_id=99, t_recv_ns=t0 + 100_000)
-
-    run_data = run_builder.build()
-    res = account(run_data)
-
-    assert res["unexpected"] == 1
-
-    flags = run_flags(run_data)
+def test_R7_unexpected_key():
+    b = r1_builder()
+    b.add_deliv_row(seq=9999, t_send_ns=ns(1), t_recv_ns=ns(2))
+    run = b.build()
+    a = account(run)
+    assert a["unexpected"] == 1
+    flags = run_flags(run, a)
     assert "unexpected_messages" in flags
-    assert is_valid(flags) is False
+    assert not is_valid(flags)
+
+
+def test_unexpected_includes_consumer_rejected_messages():
+    b = r1_builder()
+    b.set_unexpected(0, 2)
+    assert account(b.build())["unexpected"] == 2

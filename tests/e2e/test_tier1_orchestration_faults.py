@@ -172,6 +172,7 @@ def test_fault_injector_dispatch_pause_action() -> None:
     assert res["duration_s"] == 5.0
 
 
+@pytest.mark.integration  # wipes and restarts the live broker containers
 def test_broker_environment_reset_timings() -> None:
     """Feature 13: BrokerEnvironment reset returns timing record for lifecycle steps."""
     env = BrokerEnvironment(topology="single")
@@ -185,6 +186,7 @@ def test_broker_environment_reset_timings() -> None:
     assert timings["start"] >= 0.0
 
 
+@pytest.mark.integration  # wipes and restarts the live broker containers
 def test_broker_environment_cluster_reset_keys() -> None:
     """Feature 13: Cluster topology reset tracks cluster verification phase."""
     env = BrokerEnvironment(topology="cluster3")

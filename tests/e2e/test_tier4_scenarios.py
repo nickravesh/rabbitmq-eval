@@ -53,7 +53,7 @@ class TestTier4RealWorldScenarios:
         """
         b = SyntheticRunBuilder("smoke_single_sc1")
         b.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0)
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         b.meta["drain_status"] = "complete"
 
         # Lifecycle events
@@ -118,13 +118,13 @@ class TestTier4RealWorldScenarios:
         """
         b = SyntheticRunBuilder("smoke_cluster3_sc2")
         b.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=28.0)
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         t_fault_ns = t0 + int(11.0 * 1e9)
         t_resume_ns = t0 + int(15.2 * 1e9)  # 4.2s outage
         t_stop_ns = t0 + int(31.0 * 1e9)
 
-        b.meta["t_marks"]["t_fault_ns"] = t_fault_ns
-        b.meta["t_marks"]["producers_stop_ns"] = t_stop_ns
+        b.meta["timing"]["t_fault_ns"] = t_fault_ns
+        b.meta["timing"]["marks_ns"]["producers_stop"] = t_stop_ns
         b.meta["topology"] = "cluster3"
         b.meta["queue_type"] = "quorum"
         b.meta["drain_status"] = "complete"
@@ -194,14 +194,14 @@ class TestTier4RealWorldScenarios:
         """
         b = SyntheticRunBuilder("e5_f1_scenario")
         b.set_workload(rate_total=100.0, warmup_s=5.0, duration_s=75.0)
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         t_fault_ns = t0 + int(30.0 * 1e9)
         t_restart_ns = t0 + int(50.0 * 1e9)
         t_resume_ns = t0 + int(50.8 * 1e9)
         t_stop_ns = t0 + int(80.0 * 1e9)
 
-        b.meta["t_marks"]["t_fault_ns"] = t_fault_ns
-        b.meta["t_marks"]["producers_stop_ns"] = t_stop_ns
+        b.meta["timing"]["t_fault_ns"] = t_fault_ns
+        b.meta["timing"]["marks_ns"]["producers_stop"] = t_stop_ns
         b.meta["queue_type"] = "quorum"
         b.meta["persistent"] = True
         b.meta["drain_status"] = "complete"
@@ -262,13 +262,13 @@ class TestTier4RealWorldScenarios:
         """
         b = SyntheticRunBuilder("f5_quorum_loss_scenario")
         b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=45.0)
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         t_fault_ns = t0 + int(10.0 * 1e9)
         t_resume_ns = t0 + int(25.5 * 1e9)  # 15.5s outage during quorum loss
         t_stop_ns = t0 + int(45.0 * 1e9)
 
-        b.meta["t_marks"]["t_fault_ns"] = t_fault_ns
-        b.meta["t_marks"]["producers_stop_ns"] = t_stop_ns
+        b.meta["timing"]["t_fault_ns"] = t_fault_ns
+        b.meta["timing"]["marks_ns"]["producers_stop"] = t_stop_ns
         b.meta["topology"] = "cluster3"
         b.meta["queue_type"] = "quorum"
         b.meta["drain_status"] = "complete"
@@ -323,7 +323,7 @@ class TestTier4RealWorldScenarios:
         Zero loss, duplicates == 45 <= prefetch (100).
         """
         b = SyntheticRunBuilder("f6_consumer_crash_scenario")
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         b.meta["drain_status"] = "complete"
 
         # 1000 messages total published
@@ -367,14 +367,14 @@ class TestTier4RealWorldScenarios:
         Producer inflight hits max, classifying as broker backpressure (not client_limited).
         """
         b = SyntheticRunBuilder("f7_disk_alarm_scenario")
-        b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=50.0)
-        t0 = b.meta["t_marks"]["t0_ns"]
+        b.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=50.0, max_inflight=500)
+        t0 = b.t0
         t_alarm_start_ns = t0 + int(20.0 * 1e9)
         t_alarm_clear_ns = t0 + int(35.0 * 1e9)
         t_stop_ns = t0 + int(50.0 * 1e9)
 
-        b.meta["t_marks"]["t_fault_ns"] = t_alarm_start_ns
-        b.meta["t_marks"]["producers_stop_ns"] = t_stop_ns
+        b.meta["timing"]["t_fault_ns"] = t_alarm_start_ns
+        b.meta["timing"]["marks_ns"]["producers_stop"] = t_stop_ns
         b.meta["drain_status"] = "complete"
 
         # Events
@@ -442,7 +442,7 @@ class TestTier4RealWorldScenarios:
         # CC1 Classic Queue Run
         b_cc1 = SyntheticRunBuilder("cc1_classic_run")
         b_cc1.set_workload(rate_total=2000.0, warmup_s=0.0, duration_s=10.0)
-        t0 = b_cc1.meta["t_marks"]["t0_ns"]
+        t0 = b_cc1.t0
         # Generate 20,000 deliveries at ~1995 msg/s (matching PerfTest)
         for i in range(20000):
             t_s = t0 + int(i * 501_000)  # ~1996 msg/s
@@ -463,7 +463,7 @@ class TestTier4RealWorldScenarios:
         # CC2 Quorum Queue Run
         b_cc2 = SyntheticRunBuilder("cc2_quorum_run")
         b_cc2.set_workload(rate_total=2000.0, warmup_s=0.0, duration_s=10.0)
-        t0 = b_cc2.meta["t_marks"]["t0_ns"]
+        t0 = b_cc2.t0
         for i in range(20000):
             t_s = t0 + int(i * 501_500)  # ~1994 msg/s
             b_cc2.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 600_000, outcome=OUTCOME_ACKED)

@@ -5,7 +5,12 @@ export
 BASE    = docker compose --project-directory . -p rmqeval --env-file docker/versions.env --env-file .env
 SINGLE  = $(BASE) -f compose/base.yaml -f compose/single.yaml
 CLUSTER = $(BASE) -f compose/base.yaml -f compose/cluster.yaml
-BENCH   = docker exec bench
+# The bench container has no git: pass the commit/dirty state in for meta.json (§4.6).
+GIT_COMMIT      := $(shell git rev-parse HEAD 2>/dev/null)
+GIT_DIRTY       := $(shell git status --porcelain 2>/dev/null | grep -q . && echo 1 || echo 0)
+COMPOSE_VERSION := $(shell docker compose version --short 2>/dev/null)
+BENCH   = docker exec -e RMQ_GIT_COMMIT=$(GIT_COMMIT) -e RMQ_GIT_DIRTY=$(GIT_DIRTY) -e RMQ_COMPOSE_VERSION=$(COMPOSE_VERSION) bench
+HOSTINFO = bash scripts/host_info.sh results/host_info.json
 EXP    ?=
 
 .PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe
@@ -48,21 +53,25 @@ shell:
 	docker exec -it bench bash
 
 test:
-	$(BENCH) pytest -q
+	$(BENCH) pytest -q -m "not integration"
 
 smoke:
+	$(HOSTINFO)
 	$(BENCH) rmqbench run experiments/smoke_single.yaml && $(BENCH) pytest -q -m integration tests/integration/test_smoke_single.py
 
 smoke-cluster:
+	$(HOSTINFO)
 	$(BENCH) rmqbench run experiments/smoke_cluster3.yaml && $(BENCH) pytest -q -m integration tests/integration/test_smoke_cluster.py
 
 check-clock:
 	bash scripts/check_clock.sh
 
 calibrate:
+	$(HOSTINFO)
 	$(BENCH) rmqbench calibrate
 
 run:
+	$(HOSTINFO)
 	$(BENCH) rmqbench run $(EXP)
 
 analyze:

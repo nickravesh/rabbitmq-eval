@@ -8,3 +8,4 @@ __pycache__/
 slides/deck.pdf
 .venv/
 .DS_Store
+results/host_info.json

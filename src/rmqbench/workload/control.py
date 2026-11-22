@@ -33,6 +33,11 @@ class WorkerControl:
         if ctx is not None:
             self.t_start_ns = ctx.Value("q", 0)
             self.producers_stop_at_ns = ctx.Value("q", 0)
+            # Latest t_recv_ns seen by any consumer (drain rule §5.4); single 8-byte
+            # store per delivery, so no lock is needed.
+            self.last_recv_ns = ctx.Value("q", 0, lock=False)
+            # Per-consumer count of rejected messages (bad magic / foreign run_tag, §5.3).
+            self.unexpected = ctx.Array("q", max(1, n_consumers))
             self.stop_event = ctx.Event()
             self.drain_event = ctx.Event()
             self.crash_events = [ctx.Event() for _ in range(max(1, n_consumers))]
@@ -46,6 +51,8 @@ class WorkerControl:
         else:
             self.t_start_ns = mp.Value("q", 0)
             self.producers_stop_at_ns = mp.Value("q", 0)
+            self.last_recv_ns = mp.Value("q", 0, lock=False)
+            self.unexpected = mp.Array("q", max(1, n_consumers))
             self.stop_event = threading.Event()
             self.drain_event = threading.Event()
             self.crash_events = [threading.Event() for _ in range(max(1, n_consumers))]

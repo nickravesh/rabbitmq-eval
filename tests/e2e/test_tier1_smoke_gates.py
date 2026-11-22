@@ -65,7 +65,7 @@ def test_smoke_single_synthetic_gate_pass() -> None:
     """Feature 20: Healthy smoke gate run passes all §7.2 criteria."""
     builder = SyntheticRunBuilder("smoke_single__c1__r01")
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0, drain_status="complete")
-    t0 = builder.meta["t_marks"]["t0_ns"]
+    t0 = builder.t0
 
     # 13 seconds (3s warmup + 10s duration) at 500 msg/s = 6500 messages
     total_msgs = 500 * 13
@@ -95,7 +95,7 @@ def test_smoke_gate_fails_on_message_loss() -> None:
     """Feature 20: Smoke gate detects and fails when lost messages > 0."""
     builder = SyntheticRunBuilder("smoke_single_loss")
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0, drain_status="complete")
-    t0 = builder.meta["t_marks"]["t0_ns"]
+    t0 = builder.t0
 
     # Publish 10 messages, deliver 9
     for seq in range(10):
@@ -114,7 +114,7 @@ def test_smoke_gate_fails_on_duplicate_messages() -> None:
     """Feature 20: Smoke gate detects duplicate deliveries."""
     builder = SyntheticRunBuilder("smoke_single_dups")
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0, drain_status="complete")
-    t0 = builder.meta["t_marks"]["t0_ns"]
+    t0 = builder.t0
 
     builder.add_pub_row(seq=0, t_send_ns=t0, t_confirm_ns=t0 + 1_000_000, outcome=OUTCOME_ACKED)
     builder.add_deliv_row(seq=0, t_send_ns=t0, t_recv_ns=t0 + 200_000, redelivered=False)
@@ -139,7 +139,7 @@ def test_smoke_gate_fails_on_rate_deviation() -> None:
     """Feature 20: Smoke gate detects consumed rate outside [490, 510] msg/s window."""
     builder = SyntheticRunBuilder("smoke_single_low_rate")
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0, drain_status="complete")
-    t0 = builder.meta["t_marks"]["t0_ns"]
+    t0 = builder.t0
 
     # Only 400 msg/s delivered during measured window
     for seq in range(4000):
@@ -157,7 +157,7 @@ def test_smoke_gate_fails_on_excessive_latency() -> None:
     """Feature 20: Smoke gate detects p99 latency exceeding 250 ms."""
     builder = SyntheticRunBuilder("smoke_single_high_lat")
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=10.0, drain_status="complete")
-    t0 = builder.meta["t_marks"]["t0_ns"]
+    t0 = builder.t0
 
     for seq in range(200):
         t_send = t0 + int(3.0 * 1e9) + seq * 10_000_000
@@ -177,7 +177,7 @@ def test_smoke_cluster_synthetic_gate_pass() -> None:
     t0 = 1_000_000_000_000
     t_f_ns = t0 + int(11.0 * 1e9)
     builder.set_workload(rate_total=500.0, warmup_s=3.0, duration_s=28.0, drain_status="complete")
-    builder.meta["t_marks"]["t_fault_ns"] = t_f_ns
+    builder.meta["timing"]["t_fault_ns"] = t_f_ns
     builder.add_event(t_ns=t_f_ns, event="t_fault")
 
     # Seamless traffic with temporary confirm stall from 11s to 15s

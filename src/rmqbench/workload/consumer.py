@@ -8,7 +8,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import aio_pika
 
@@ -89,11 +89,21 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
 
         try:
             header = decode(message.body)
+            foreign = header.run_tag != expected_run_tag
         except ValueError:
+            foreign = True
+        if foreign:
+            # Rejected message: counted as `unexpected` (§2.4 step 2, §5.3) and
+            # acked so it cannot block the drain.
+            _count_unexpected(ctl, cfg.consumer_id)
+            if cfg.ack == "manual":
+                try:
+                    await message.ack()
+                except Exception:
+                    pass
             return
 
-        if header.run_tag != expected_run_tag:
-            return
+        _mark_recv(ctl, t_recv_ns)
 
         # RECORD FIRST!
         delivery_log.append(
@@ -180,3 +190,16 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
 def run_consumer(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
     """Multiprocessing target entry point."""
     asyncio.run(consumer_main(cfg, ctl))
+
+
+def _count_unexpected(ctl: Any, consumer_id: int) -> None:
+    arr = getattr(ctl, "unexpected", None)
+    if arr is not None and consumer_id < len(arr):
+        with arr.get_lock():
+            arr[consumer_id] += 1
+
+
+def _mark_recv(ctl: Any, t_recv_ns: int) -> None:
+    v = getattr(ctl, "last_recv_ns", None)
+    if v is not None and t_recv_ns > v.value:
+        v.value = t_recv_ns

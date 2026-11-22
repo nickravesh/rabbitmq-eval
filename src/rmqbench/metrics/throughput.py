@@ -1,228 +1,204 @@
-"""Throughput metrics calculation and 5-condition sustainable throughput rules (T1-T9)."""
+"""Throughput metrics (§5.1): per-second series, window means, sustainability, peak sustainable rate."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
 import numpy as np
 import pandas as pd
-from rmqbench.metrics.latency import latency_stats
+
+from rmqbench.metrics.load import (
+    NS,
+    OUTCOME_ACKED,
+    OUTCOME_NACKED,
+    OUTCOME_RETURNED,
+    OUTCOME_UNCONFIRMED,
+    OUTCOME_UNKNOWN,
+    config_of,
+    first_deliveries,
+    median_or_none,
+    queue_depth,
+    run_times,
+)
 from rmqbench.spec import SustainSpec
 
 if TYPE_CHECKING:
     from rmqbench.metrics.load import RunData
 
+SERIES = ["offered", "published", "consumed", "consumed_all"]
 
-def is_config_sustainable(rep_sustainable: list[bool]) -> bool:
-    """A configuration is sustainable iff fraction of valid reps is strictly > 0.5."""
-    if not rep_sustainable:
-        return False
-    return (sum(1 for s in rep_sustainable if s) / len(rep_sustainable)) > 0.5
+
+def _bins(t_ns: pd.Series | np.ndarray, t0: int) -> np.ndarray:
+    """Bin index k = floor((t - t0) / 1 s); bin k = [k, k+1) relative seconds."""
+    arr = np.asarray(t_ns, dtype=np.int64)
+    return np.floor_divide(arr - t0, NS)
 
 
 def bin_rates(run: RunData) -> pd.DataFrame:
-    """Compute 1 Hz rate bins for offered, published, consumed, and consumed_all."""
-    t_marks = run.meta.get("t_marks", {})
-    t_start_ns = t_marks.get("t_start_ns", t_marks.get("t0_ns", 0))
+    """Per-second offered, published, consumed (first deliveries) and consumed_all; index = second."""
+    t = run_times(run)
+    confirms = bool((config_of(run).get("workload") or {}).get("confirms", True))
+    pub, deliv = run.pub, run.deliv
 
-    # Determine maximum time
-    max_t = t_start_ns
-    if not run.deliv.empty:
-        max_t = max(max_t, run.deliv["t_recv_ns"].max())
-    if not run.pub.empty:
-        max_t = max(max_t, run.pub["t_send_ns"].max())
+    parts: dict[str, np.ndarray] = {"offered": _bins(pub["t_send_ns"], t.t0)}
+    if confirms:
+        acked = pub[pub["outcome"] == OUTCOME_ACKED]
+        parts["published"] = _bins(acked["t_confirm_ns"], t.t0)
+    else:
+        unc = pub[pub["outcome"] == OUTCOME_UNCONFIRMED]
+        parts["published"] = _bins(unc["t_send_ns"], t.t0)
+    parts["consumed"] = _bins(first_deliveries(deliv)["t_recv_ns"], t.t0)
+    parts["consumed_all"] = _bins(deliv["t_recv_ns"], t.t0)
 
-    total_seconds = max(1, int(np.ceil((max_t - t_start_ns) / 1e9)) + 1)
-    seconds_idx = pd.Index(range(total_seconds), name="second")
+    ends = [t.t_stop, t.t_drain or 0]
+    for arr in parts.values():
+        if arr.size:
+            ends.append(t.t0 + int(arr.max() + 1) * NS)
+    n_bins = max(1, int(np.ceil((max(ends) - t.t0) / NS)))
+    idx = pd.RangeIndex(n_bins, name="second")
+    out = pd.DataFrame(0, index=idx, columns=SERIES, dtype="int64")
+    for name, arr in parts.items():
+        arr = arr[(arr >= 0) & (arr < n_bins)]
+        if arr.size:
+            out[name] = np.bincount(arr, minlength=n_bins)
+    return out
 
-    df = pd.DataFrame(
-        0.0,
-        index=seconds_idx,
-        columns=["offered", "published", "consumed", "consumed_all"],
-    )
 
-    if not run.pub.empty:
-        pub_sec = (run.pub["t_send_ns"] - t_start_ns) // int(1e9)
-        pub_counts = pub_sec.value_counts()
-        for s, c in pub_counts.items():
-            if s in df.index:
-                df.at[s, "published"] = float(c)
-
-        if "t_intended_ns" in run.pub.columns:
-            off_sec = (run.pub["t_intended_ns"] - t_start_ns) // int(1e9)
-            off_counts = off_sec.value_counts()
-            for s, c in off_counts.items():
-                if s in df.index:
-                    df.at[s, "offered"] = float(c)
-
-    if not run.deliv.empty:
-        deliv_sec = (run.deliv["t_recv_ns"] - t_start_ns) // int(1e9)
-        all_counts = deliv_sec.value_counts()
-        for s, c in all_counts.items():
-            if s in df.index:
-                df.at[s, "consumed_all"] = float(c)
-
-        first_deliv = run.deliv[run.deliv["redelivered"] == False]
-        first_sec = (first_deliv["t_recv_ns"] - t_start_ns) // int(1e9)
-        first_counts = first_sec.value_counts()
-        for s, c in first_counts.items():
-            if s in df.index:
-                df.at[s, "consumed"] = float(c)
-
-    return df
+def window_bins(run: RunData) -> tuple[int, int]:
+    """Bins [k_start, k_end) of the measured window W (steady runs)."""
+    t = run_times(run)
+    if t.duration_s is None:
+        raise ValueError(f"run {run.run_id} has no measured window (fault run)")
+    k0 = int(np.ceil(t.warmup_s - 1e-9))
+    return k0, k0 + int(round(t.duration_s))
 
 
 def steady_throughput(run: RunData) -> dict[str, float]:
-    """Calculate mean offered, published, and consumed rates over the measurement window."""
-    t_marks = run.meta.get("t_marks", {})
-    warmup_end_ns = t_marks.get("warmup_end_ns", 0)
-    producers_stop_ns = t_marks.get("producers_stop_ns", int(1e18))
-    duration_s = max(1.0, (producers_stop_ns - warmup_end_ns) / 1e9)
-
-    # First deliveries in measured window
-    consumed_count = 0
-    if not run.deliv.empty:
-        first_deliv = run.deliv[run.deliv["redelivered"] == False]
-        w_deliv = first_deliv[
-            (first_deliv["t_send_ns"] >= warmup_end_ns)
-            & (first_deliv["t_send_ns"] < producers_stop_ns)
-        ]
-        consumed_count = len(w_deliv)
-
-    # Published in measured window
-    pub_count = 0
-    offered_count = 0
-    if not run.pub.empty:
-        w_pub = run.pub[
-            (run.pub["t_send_ns"] >= warmup_end_ns)
-            & (run.pub["t_send_ns"] < producers_stop_ns)
-        ]
-        pub_count = len(w_pub)
-        if "t_intended_ns" in run.pub.columns:
-            w_off = run.pub[
-                (run.pub["t_intended_ns"] >= warmup_end_ns)
-                & (run.pub["t_intended_ns"] < producers_stop_ns)
-            ]
-            offered_count = len(w_off)
-        else:
-            offered_count = pub_count
-
-    target_rate = float(
-        run.meta.get("spec", {}).get("workload", {}).get("rate_total", 0.0)
-    )
-    offered_mean = offered_count / duration_s if offered_count > 0 else target_rate
-
+    """offered/published/consumed means over W (msg/s) and consumed_mb_s (payload bytes)."""
+    t = run_times(run)
+    k0, k1 = window_bins(run)
+    b = bin_rates(run)
+    w = b.iloc[k0:k1] if k1 <= len(b) else b.reindex(range(k0, k1), fill_value=0)
+    size = float((config_of(run).get("workload") or {}).get("size_bytes", 0))
+    consumed_mean = float(w["consumed"].sum()) / t.duration_s
     return {
-        "consumed_mean": consumed_count / duration_s,
-        "published_mean": pub_count / duration_s,
-        "offered_mean": offered_mean,
+        "offered_mean": float(w["offered"].sum()) / t.duration_s,
+        "published_mean": float(w["published"].sum()) / t.duration_s,
+        "consumed_mean": consumed_mean,
+        "consumed_all_mean": float(w["consumed_all"].sum()) / t.duration_s,
+        "consumed_mb_s": consumed_mean * size / 1e6,
     }
 
 
-def is_sustainable(run: RunData, sustain: SustainSpec) -> tuple[bool, dict[str, Any]]:
-    """Evaluate 5-condition sustainable throughput rules per §5.1."""
-    tp = steady_throughput(run)
-    consumed_mean = tp["consumed_mean"]
-    offered_mean = tp["offered_mean"]
+def depth_change(run: RunData) -> tuple[float | None, float | None]:
+    """depth_start / depth_end: medians of depth samples in the first / last 3 s of W."""
+    t = run_times(run)
+    d = queue_depth(run)
+    if d.empty:
+        return None, None
+    first = d[(d["t_ns"] >= t.w_start) & (d["t_ns"] < t.w_start + 3 * NS)]["depth"]
+    last = d[(d["t_ns"] >= t.w_end - 3 * NS) & (d["t_ns"] < t.w_end)]["depth"]
+    return median_or_none(first), median_or_none(last)
 
-    t_marks = run.meta.get("t_marks", {})
-    warmup_end_ns = t_marks.get("warmup_end_ns", 0)
-    producers_stop_ns = t_marks.get("producers_stop_ns", int(1e18))
-    duration_s = max(1.0, (producers_stop_ns - warmup_end_ns) / 1e9)
 
-    # Condition 1: consumed / offered >= consumed_ratio_min (0.95)
-    consumed_ratio = (consumed_mean / offered_mean) if offered_mean > 0 else 0.0
-    cond1_ratio = consumed_ratio >= sustain.consumed_ratio_min
+def target_rate(run: RunData) -> float:
+    """r = rate_total of the resolved config (RATE_SCALE already applied at grid expansion)."""
+    return float((config_of(run).get("workload") or {}).get("rate_total", 0.0))
 
-    # Condition 2: queue depth growth <= depth_growth_max * offered * duration (0.02 * offered * duration)
-    depth_growth = 0.0
-    cond2_depth = True
-    if not run.queue.empty:
-        q_window = run.queue[
-            (run.queue["t_ns"] >= warmup_end_ns) & (run.queue["t_ns"] < producers_stop_ns)
-        ]
-        if not q_window.empty:
-            q_start = q_window[q_window["t_ns"] < warmup_end_ns + int(3e9)]
-            q_end = q_window[q_window["t_ns"] >= producers_stop_ns - int(3e9)]
-            depth_start = q_start["messages_ready"].mean() if not q_start.empty else 0.0
-            depth_end = q_end["messages_ready"].mean() if not q_end.empty else 0.0
-            depth_growth = max(0.0, depth_end - depth_start)
-            allowed_growth = sustain.depth_growth_max * offered_mean * duration_s
-            cond2_depth = depth_growth <= allowed_growth
 
-    # Condition 3: latency p99 <= p99_max_ms
-    lats = latency_stats(run)
-    p99 = lats.get("p99")
-    cond3_lat = (p99 is not None) and (p99 <= sustain.p99_max_ms)
-
-    # Condition 4: error ratio <= error_ratio_max (0.001)
-    total_sent = len(run.pub)
-    errors = len(run.pub[run.pub["outcome"] != 1]) if not run.pub.empty else 0
-    error_ratio = (errors / total_sent) if total_sent > 0 else 0.0
-    cond4_error = error_ratio <= sustain.error_ratio_max
-
-    # Condition 5: not client-limited
+def is_sustainable(
+    run: RunData,
+    sustain: SustainSpec | None = None,
+    flags: list[str] | None = None,
+    p99_ms: float | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Run-level sustainability: all five conditions of §5.1."""
     from rmqbench.metrics.flags import run_flags
+    from rmqbench.metrics.latency import latency_stats
 
-    flags = run_flags(run)
-    cond5_client = "client_limited" not in flags
+    if sustain is None:
+        sustain = SustainSpec(**(config_of(run).get("sustain") or {}))
+    t = run_times(run)
+    r = target_rate(run)
+    tp = steady_throughput(run)
 
-    sustainable = bool(cond1_ratio and cond2_depth and cond3_lat and cond4_error and cond5_client)
+    c1 = tp["consumed_mean"] >= sustain.min_consumed_ratio * r
 
-    details = {
-        "consumed_ratio": consumed_ratio,
-        "cond1_ratio": cond1_ratio,
-        "depth_growth": depth_growth,
-        "cond2_depth": cond2_depth,
-        "p99_ms": p99,
-        "cond3_lat": cond3_lat,
+    depth_start, depth_end = depth_change(run)
+    allowed = sustain.max_depth_growth * r * float(t.duration_s or 0)
+    if depth_start is None or depth_end is None:
+        growth = None
+        c2 = False  # cannot show the backlog is bounded without samples
+    else:
+        growth = depth_end - depth_start
+        c2 = growth <= allowed
+
+    if p99_ms is None:
+        p99_ms = latency_stats(run)["p99"]
+    c3 = p99_ms is not None and p99_ms <= sustain.max_p99_ms
+
+    oc = run.pub["outcome"]
+    sent = len(oc)
+    errors = int(oc.isin([OUTCOME_NACKED, OUTCOME_UNKNOWN, OUTCOME_RETURNED]).sum())
+    error_ratio = errors / sent if sent else 0.0
+    c4 = sent > 0 and error_ratio <= sustain.max_error_ratio
+
+    if flags is None:
+        flags = run_flags(run)
+    c5 = "client_limited" not in flags and "bench_cpu_saturated" not in flags
+
+    ok = bool(c1 and c2 and c3 and c4 and c5)
+    return ok, {
+        "rate_target": r,
+        "consumed_mean": tp["consumed_mean"],
+        "c1_consumed": bool(c1),
+        "depth_start": depth_start,
+        "depth_end": depth_end,
+        "depth_growth": growth,
+        "depth_growth_allowed": allowed,
+        "c2_depth": bool(c2),
+        "p99_ms": p99_ms,
+        "c3_p99": bool(c3),
         "error_ratio": error_ratio,
-        "cond4_error": cond4_error,
-        "cond5_client": cond5_client,
+        "c4_errors": bool(c4),
+        "c5_not_client_limited": bool(c5),
     }
-    return sustainable, details
 
 
-def peak_sustainable(config_rows: pd.DataFrame, sustain: SustainSpec) -> pd.DataFrame:
-    """Find peak sustainable rate per series via sequential scan stopping at first failure."""
-    results: list[dict[str, Any]] = []
+def is_config_sustainable(rep_sustainable: list[bool], majority: float = 0.5) -> bool:
+    """A configuration is sustainable iff the fraction of its valid reps that are sustainable > majority."""
+    if not rep_sustainable:
+        return False
+    return sum(bool(s) for s in rep_sustainable) / len(rep_sustainable) > majority
 
-    group_cols = [c for c in ["experiment", "series_label"] if c in config_rows.columns]
-    if not group_cols:
-        group_cols = ["series_label"] if "series_label" in config_rows.columns else []
 
-    groups = config_rows.groupby(group_cols, as_index=False) if group_cols else [(None, config_rows)]
+def scan_series(rates: list[float], sustainable: list[bool]) -> dict[str, Any]:
+    """Peak sustainable rate of one series: highest rate such that it and every lower rate pass."""
+    pairs = sorted(zip(rates, sustainable), key=lambda x: x[0])
+    peak = None
+    first_failing = None
+    for rate, ok in pairs:
+        if not ok:
+            first_failing = rate
+            break
+        peak = rate
+    return {
+        "peak_sustainable": peak,
+        "first_failing_rate": first_failing,
+        "knee_found": bool(peak is not None and first_failing is not None),
+    }
 
-    for name, group in groups:
-        sorted_group = group.sort_values("rate_total_target")
-        peak = None
-        first_failing = None
-        knee_found = False
 
-        for _, row in sorted_group.iterrows():
-            rate = float(row["rate_total_target"])
-            is_sust = bool(row["sustainable_config"])
-
-            if is_sust:
-                if first_failing is None:
-                    peak = rate
-            else:
-                if first_failing is None:
-                    first_failing = rate
-                    if peak is not None:
-                        knee_found = True
-                    break
-
-        res_dict = {
-            "peak_sustainable": peak,
-            "first_failing_rate": first_failing,
-            "knee_found": knee_found,
-        }
-        if isinstance(name, tuple):
-            for col, val in zip(group_cols, name):
-                res_dict[col] = val
-        elif group_cols:
-            res_dict[group_cols[0]] = name
-
-        results.append(res_dict)
-
-    return pd.DataFrame(results)
+def peak_sustainable(config_rows: pd.DataFrame, sustain: SustainSpec | None = None) -> pd.DataFrame:
+    """One row per (experiment, series_label) from configs rows carrying
+    ``rate_total_target`` and ``sustainable_config``."""
+    cols = ["experiment", "series_label", "peak_sustainable", "first_failing_rate", "knee_found"]
+    if config_rows.empty:
+        return pd.DataFrame(columns=cols)
+    keys = [c for c in ("experiment", "series_label") if c in config_rows.columns]
+    rows = []
+    for key, g in config_rows.groupby(keys, sort=True, dropna=False):
+        key = key if isinstance(key, tuple) else (key,)
+        res = scan_series(g["rate_total_target"].astype(float).tolist(), g["sustainable_config"].astype(bool).tolist())
+        rows.append({**dict(zip(keys, key)), **res})
+    return pd.DataFrame(rows).reindex(columns=cols)

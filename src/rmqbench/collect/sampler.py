@@ -55,7 +55,17 @@ class _AwaitableWrapper:
 
 
 class Sampler:
-    """Polls RabbitMQ management API and container metrics at 1 Hz."""
+    """Polls RabbitMQ management API (fixed 1 Hz grid) and Docker container stats.
+
+    Queue and node samples are taken by one thread on a drift-free schedule
+    (``t_k = t_first + k * interval``; overrun ticks are skipped, never bunched).
+    Container stats come from one streaming ``docker stats`` reader per container,
+    because the non-streaming call blocks ~1-2 s per container and would stretch
+    the sampling interval (D23). Failed polls write ``ok=False`` rows with empty
+    numbers -- never placeholder values.
+    """
+
+    HTTP_TIMEOUT_S = 0.4
 
     def __init__(
         self,
@@ -77,6 +87,13 @@ class Sampler:
         self.running = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._stat_threads: list[threading.Thread] = []
+        self._lock = threading.Lock()
+        self._preferred_node: str | None = None
+        self._auth = (
+            getattr(env, "amqp_user", "bench") if env is not None else "bench",
+            getattr(env, "amqp_pass", "bench") if env is not None else "bench",
+        )
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.queue_file = self.output_dir / "queue_samples.csv"
@@ -87,215 +104,191 @@ class Sampler:
 
     def _init_files(self) -> None:
         """Write CSV headers if files do not exist."""
-        if not self.queue_file.exists():
-            with self.queue_file.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(QUEUE_SAMPLES_HEADER)
+        for path, header in (
+            (self.queue_file, QUEUE_SAMPLES_HEADER),
+            (self.node_file, NODE_SAMPLES_HEADER),
+            (self.container_file, CONTAINER_STATS_HEADER),
+        ):
+            if not path.exists():
+                with path.open("w", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerow(header)
 
-        if not self.node_file.exists():
-            with self.node_file.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(NODE_SAMPLES_HEADER)
-
-        if not self.container_file.exists():
-            with self.container_file.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(CONTAINER_STATS_HEADER)
+    def _append(self, path: Path, row: list[Any]) -> None:
+        with self._lock, path.open("a", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerow(row)
 
     def record_queue_sample(
         self,
         t_ns: int | None = None,
         ok: bool = True,
-        via_node: str = "rabbit1",
+        via_node: str = "",
         queue: str = "bench.q.0",
-        leader_or_node: str = "rabbit1",
-        messages_ready: float = 0.0,
-        messages_unacked: float = 0.0,
-        consumers: float = 1.0,
+        leader_or_node: str = "",
+        messages_ready: float | None = None,
+        messages_unacked: float | None = None,
+        consumers: float | None = None,
     ) -> None:
-        """Append a queue sample row."""
+        """Append a queue sample row (``ok=False`` rows carry empty numbers)."""
         t_now = t_ns if t_ns is not None else time.monotonic_ns()
-        with self.queue_file.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                t_now,
-                ok,
-                via_node,
-                queue,
-                leader_or_node,
-                messages_ready,
-                messages_unacked,
-                consumers,
-            ])
+        if not ok:
+            messages_ready = messages_unacked = consumers = None
+        self._append(self.queue_file, [
+            t_now, ok, via_node, queue, leader_or_node,
+            _blank(messages_ready), _blank(messages_unacked), _blank(consumers),
+        ])
 
     def record_node_sample(
         self,
         node: str,
         t_ns: int | None = None,
         ok: bool = True,
-        running: bool = True,
-        mem_used_bytes: int = 100_000_000,
-        mem_limit_bytes: int = 2_000_000_000,
-        mem_alarm: bool = False,
-        disk_free_alarm: bool = False,
-        fd_used: int = 50,
-        fd_total: int = 65536,
+        running: bool | None = None,
+        mem_used_bytes: int | None = None,
+        mem_limit_bytes: int | None = None,
+        mem_alarm: bool | None = None,
+        disk_free_alarm: bool | None = None,
+        fd_used: int | None = None,
+        fd_total: int | None = None,
     ) -> None:
-        """Append a node sample row; writes ok=False when unreachable."""
+        """Append a node sample row; unreachable nodes get ``ok=False`` and empty values."""
         t_now = t_ns if t_ns is not None else time.monotonic_ns()
-        with self.node_file.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                t_now,
-                node,
-                ok,
-                running,
-                mem_used_bytes,
-                mem_limit_bytes,
-                mem_alarm,
-                disk_free_alarm,
-                fd_used,
-                fd_total,
-            ])
+        self._append(self.node_file, [
+            t_now, node, ok, _blank(running),
+            _blank(mem_used_bytes), _blank(mem_limit_bytes), _blank(mem_alarm),
+            _blank(disk_free_alarm), _blank(fd_used), _blank(fd_total),
+        ])
 
     def record_container_stat(
         self,
         container: str,
         t_ns: int | None = None,
-        cpu_pct: float = 10.0,
-        mem_usage_bytes: int = 150_000_000,
-        mem_limit_bytes: int = 2_147_483_648,
+        cpu_pct: float | None = None,
+        mem_usage_bytes: int | None = None,
+        mem_limit_bytes: int | None = None,
     ) -> None:
         """Append a container stat row."""
         t_now = t_ns if t_ns is not None else time.monotonic_ns()
-        with self.container_file.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                t_now,
-                container,
-                cpu_pct,
-                mem_usage_bytes,
-                mem_limit_bytes,
-            ])
+        self._append(self.container_file, [
+            t_now, container, _blank(cpu_pct), _blank(mem_usage_bytes), _blank(mem_limit_bytes),
+        ])
+
+    # ------------------------------------------------------------------ polling
 
     def sample_once(self) -> dict[str, Any]:
-        """Perform a single sample poll across all targets."""
+        """Perform a single queue/node poll (container stats stream separately)."""
         t_ns = time.monotonic_ns()
-        self._sample_step(t_ns)
+        with httpx.Client(auth=self._auth, timeout=self.HTTP_TIMEOUT_S) as client:
+            self._sample_step(t_ns, client)
         return {"t_ns": t_ns, "status": "ok"}
 
-    def _sample_step(self, t_ns: int) -> None:
-        """Query Management API and Docker stats for all queues, nodes, and containers."""
-        auth = ("bench", "bench")
-        # 1. Queue samples
+    def _node_order(self) -> list[str]:
+        if self._preferred_node in self.nodes:
+            return [self._preferred_node] + [n for n in self.nodes if n != self._preferred_node]
+        return list(self.nodes)
+
+    def _sample_step(self, t_ns: int, client: httpx.Client) -> None:
+        """Query the management API: every queue, then every node, via the first node that answers."""
         for q in self.queues:
-            polled = False
-            for node in self.nodes:
-                url = f"http://{node}:15672/api/queues/%2F/{q}"
+            done = False
+            for node in self._node_order():
                 try:
-                    resp = httpx.get(url, auth=auth, timeout=1.0)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        raw_leader = data.get("leader", "") or data.get("node", node)
-                        leader = raw_leader.split("@")[-1] if "@" in raw_leader else raw_leader
-                        self.record_queue_sample(
-                            t_ns=t_ns,
-                            ok=True,
-                            via_node=node,
-                            queue=q,
-                            leader_or_node=leader or node,
-                            messages_ready=float(data.get("messages_ready", 0.0)),
-                            messages_unacked=float(data.get("messages_unacknowledged", 0.0)),
-                            consumers=float(data.get("consumers", 1.0)),
-                        )
-                        polled = True
-                        break
+                    resp = client.get(f"http://{node}:15672/api/queues/%2F/{q}")
                 except Exception:
-                    pass
-            if not polled:
+                    continue
+                if resp.status_code != 200:
+                    continue
+                data = resp.json()
+                raw = data.get("leader") or data.get("node") or ""
+                leader = raw.split("@")[-1]
+                ready = data.get("messages_ready")
+                unacked = data.get("messages_unacknowledged")
+                if ready is None or unacked is None:
+                    # Stats not yet available (e.g. queue leader just moved): not a usable sample.
+                    continue
+                self._preferred_node = node
                 self.record_queue_sample(
-                    t_ns=t_ns,
-                    ok=False,
-                    via_node=self.nodes[0] if self.nodes else "rabbit1",
-                    queue=q,
-                    leader_or_node=self.nodes[0] if self.nodes else "rabbit1",
+                    t_ns=t_ns, ok=True, via_node=node, queue=q, leader_or_node=leader,
+                    messages_ready=float(ready), messages_unacked=float(unacked),
+                    consumers=float(data.get("consumers", 0)),
                 )
+                done = True
+                break
+            if not done:
+                self.record_queue_sample(t_ns=t_ns, ok=False, queue=q)
 
-        # 2. Node samples
-        for node in self.nodes:
-            node_polled = False
-            url = f"http://rabbit1:15672/api/nodes/rabbit@{node}"
+        node_data: dict[str, dict[str, Any]] = {}
+        for node in self._node_order():
             try:
-                resp = httpx.get(url, auth=auth, timeout=1.0)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    self.record_node_sample(
-                        node=node,
-                        t_ns=t_ns,
-                        ok=True,
-                        running=data.get("running", True),
-                        mem_used_bytes=int(data.get("mem_used", 100_000_000)),
-                        mem_limit_bytes=int(data.get("mem_limit", 2_000_000_000)),
-                        mem_alarm=bool(data.get("mem_alarm", False)),
-                        disk_free_alarm=bool(data.get("disk_free_alarm", False)),
-                        fd_used=int(data.get("fd_used", 50)),
-                        fd_total=int(data.get("fd_total", 65536)),
-                    )
-                    node_polled = True
+                resp = client.get(f"http://{node}:15672/api/nodes")
             except Exception:
-                pass
-            if not node_polled:
-                self.record_node_sample(node=node, t_ns=t_ns, ok=False, running=False)
-
-        # 3. Container stats
-        for c in self.containers:
-            stat_polled = False
-            if self.docker_client is not None:
-                try:
-                    container = self.docker_client.containers.get(c)
-                    stats = container.stats(stream=False)
-                    cpu_stats = stats.get("cpu_stats", {})
-                    precpu_stats = stats.get("precpu_stats", {})
-                    cpu_delta = cpu_stats.get("cpu_usage", {}).get("total_usage", 0) - precpu_stats.get("cpu_usage", {}).get("total_usage", 0)
-                    system_delta = cpu_stats.get("system_cpu_usage", 0) - precpu_stats.get("system_cpu_usage", 0)
-                    cpu_pct = 0.0
-                    if system_delta > 0 and cpu_delta > 0:
-                        online_cpus = cpu_stats.get("online_cpus", 1)
-                        cpu_pct = (cpu_delta / system_delta) * online_cpus * 100.0
-                    mem_stats = stats.get("memory_stats", {})
-                    mem_usage = mem_stats.get("usage", 0) - mem_stats.get("stats", {}).get("inactive_file", 0)
-                    mem_limit = mem_stats.get("limit", 0)
-                    self.record_container_stat(
-                        container=c,
-                        t_ns=t_ns,
-                        cpu_pct=cpu_pct,
-                        mem_usage_bytes=mem_usage,
-                        mem_limit_bytes=mem_limit,
-                    )
-                    stat_polled = True
-                except Exception:
-                    pass
-            if not stat_polled:
-                self.record_container_stat(container=c, t_ns=t_ns)
+                continue
+            if resp.status_code == 200:
+                for item in resp.json():
+                    node_data[str(item.get("name", "")).split("@")[-1]] = item
+                break
+        for node in self.nodes:
+            d = node_data.get(node)
+            if d is None:
+                self.record_node_sample(node=node, t_ns=t_ns, ok=False)
+                continue
+            running = bool(d.get("running", False))
+            self.record_node_sample(
+                node=node, t_ns=t_ns, ok=True, running=running,
+                mem_used_bytes=d.get("mem_used"), mem_limit_bytes=d.get("mem_limit"),
+                mem_alarm=d.get("mem_alarm"), disk_free_alarm=d.get("disk_free_alarm"),
+                fd_used=d.get("fd_used"), fd_total=d.get("fd_total"),
+            )
 
     def _run_thread(self) -> None:
-        """Background 1 Hz polling loop in dedicated daemon thread."""
-        self.sample_once()
+        """Fixed-grid 1 Hz polling loop (no drift, overrun ticks skipped)."""
+        interval_ns = int(self.interval_s * 1e9)
+        with httpx.Client(auth=self._auth, timeout=self.HTTP_TIMEOUT_S) as client:
+            t_next = time.monotonic_ns()
+            while self.running and not self._stop_event.is_set():
+                self._sample_step(time.monotonic_ns(), client)
+                t_next += interval_ns
+                now = time.monotonic_ns()
+                if now >= t_next:  # overrun: skip missed slots
+                    t_next += ((now - t_next) // interval_ns + 1) * interval_ns
+                if self._stop_event.wait(timeout=(t_next - now) / 1e9):
+                    break
+
+    def _stats_thread(self, name: str) -> None:
+        """Stream ``docker stats`` for one container (~1 Hz), reattaching after restarts."""
         while self.running and not self._stop_event.is_set():
+            stream = None
+            try:
+                container = self.docker_client.containers.get(name)
+                stream = container.stats(stream=True, decode=True)
+                for stats in stream:
+                    if self._stop_event.is_set():
+                        break
+                    row = _container_row(stats)
+                    if row is not None:
+                        self.record_container_stat(container=name, t_ns=time.monotonic_ns(), **row)
+            except Exception:
+                pass
+            finally:
+                if stream is not None and hasattr(stream, "close"):
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
             if self._stop_event.wait(timeout=self.interval_s):
                 break
-            if not self.running:
-                break
-            t_ns = time.monotonic_ns()
-            self._sample_step(t_ns)
 
     def start(self) -> _AwaitableWrapper:
-        """Start background 1 Hz polling."""
+        """Start background polling and container stats streaming."""
         if not self.running:
             self.running = True
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._run_thread, daemon=True)
             self._thread.start()
+            if self.docker_client is not None:
+                for c in self.containers:
+                    t = threading.Thread(target=self._stats_thread, args=(c,), daemon=True)
+                    t.start()
+                    self._stat_threads.append(t)
         return _AwaitableWrapper()
 
     def stop(self) -> _AwaitableWrapper:
@@ -306,8 +299,38 @@ class Sampler:
             if self._thread is not None:
                 self._thread.join(timeout=3.0)
                 self._thread = None
-            self.sample_once()
+            for t in self._stat_threads:
+                t.join(timeout=3.0)
+            self._stat_threads = []
         return _AwaitableWrapper()
+
+
+def _blank(v: Any) -> Any:
+    return "" if v is None else v
+
+
+def _container_row(stats: dict[str, Any]) -> dict[str, Any] | None:
+    """cpu_pct = (d cpu_total / d system_cpu) * online_cpus * 100; mem = usage - inactive_file (§6.1)."""
+    cpu = stats.get("cpu_stats") or {}
+    pre = stats.get("precpu_stats") or {}
+    sys_now = cpu.get("system_cpu_usage")
+    sys_pre = pre.get("system_cpu_usage")
+    if not sys_now or not sys_pre:
+        return None  # first frame has no previous sample, or container stopped
+    cpu_delta = (cpu.get("cpu_usage") or {}).get("total_usage", 0) - (pre.get("cpu_usage") or {}).get("total_usage", 0)
+    sys_delta = sys_now - sys_pre
+    if sys_delta <= 0:
+        return None
+    online = cpu.get("online_cpus") or len((cpu.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
+    mem = stats.get("memory_stats") or {}
+    inner = mem.get("stats") or {}
+    inactive = inner.get("inactive_file", inner.get("total_inactive_file", 0))
+    usage = mem.get("usage")
+    return {
+        "cpu_pct": max(0.0, cpu_delta / sys_delta * online * 100.0),
+        "mem_usage_bytes": (usage - inactive) if usage is not None else None,
+        "mem_limit_bytes": mem.get("limit"),
+    }
 
 
 TelemetrySampler = Sampler

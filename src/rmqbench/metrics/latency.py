@@ -1,132 +1,106 @@
-"""Nearest-rank percentiles and coordinated omission latency calculation (L1-L4)."""
+"""Latency metrics (§5.2): nearest-rank percentiles, CO-corrected latency, confirm latency, pooled CDF."""
 
 from __future__ import annotations
 
+from fractions import Fraction
 import math
 from typing import TYPE_CHECKING, Any
+
 import numpy as np
 import pandas as pd
+
+from rmqbench.metrics.load import OUTCOME_ACKED, first_deliveries, run_times
 
 if TYPE_CHECKING:
     from rmqbench.metrics.load import RunData
 
+# Percentiles drawn on CDF figures (§5.2); 0 = minimum, 100 = maximum.
+CDF_PERCENTILES = [0, 1, 2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99, 99.5, 99.9, 99.95, 99.99, 100]
+
+
+def min_n_for(p: float) -> int:
+    """Minimum sample size for percentile p (§5.0: p99 needs 100, p99.9 needs 1000).
+
+    The same rule generalised for the CDF tail points: p >= 99 needs ceil(100 / (100 - p)).
+    """
+    if p >= 100 or p < 99:
+        return 1
+    return math.ceil(round(100.0 / (100.0 - p), 9))
+
 
 def percentile_nearest_rank(values: np.ndarray | list[float], p: float) -> float | None:
-    """Compute nearest-rank percentile per §5.2.
+    """Value at 1-based index ceil(p/100 * N) of the sorted values; no interpolation.
 
-    Returns None if:
-    - Sample size N < 100 for p >= 99.0
-    - Sample size N < 1000 for p >= 99.9
-    - Array is empty
+    Returns ``None`` for an empty sample and when N is below the minimum of ``min_n_for``.
     """
     arr = np.asarray(values, dtype=float)
     arr = arr[~np.isnan(arr)]
-    n = len(arr)
-    if n == 0:
+    n = arr.size
+    if n == 0 or not (0 < p <= 100) or n < min_n_for(p):
         return None
-
-    if p >= 99.9 and n < 1000:
-        return None
-    if p >= 99.0 and n < 100:
-        return None
-
-    sorted_arr = np.sort(arr)
-    # 1-based index k = ceil(p / 100.0 * n)
-    k = math.ceil(round((p / 100.0) * n, 9))
-    idx = max(0, min(k - 1, n - 1))
-    return float(sorted_arr[idx])
+    k = math.ceil(Fraction(str(p)) * n / 100)  # exact arithmetic: no float rounding at the boundary
+    k = min(max(k, 1), n)
+    return float(np.partition(arr, k - 1)[k - 1])
 
 
 nearest_rank_percentile = percentile_nearest_rank
 
 
+def window_latencies(run: RunData) -> pd.DataFrame:
+    """First deliveries whose t_send lies in W, with lat_e2e_ms and lat_co_ms columns."""
+    t = run_times(run)
+    fd = first_deliveries(run.deliv)
+    if fd.empty:
+        return pd.DataFrame({"lat_e2e_ms": pd.Series(dtype=float), "lat_co_ms": pd.Series(dtype=float)})
+    w = fd[(fd["t_send_ns"] >= t.w_start) & (fd["t_send_ns"] < t.w_end)]
+    w = w.merge(run.pub[["producer_id", "seq", "t_intended_ns"]], on=["producer_id", "seq"], how="left")
+    e2e = (w["t_recv_ns"].to_numpy(np.int64) - w["t_send_ns"].to_numpy(np.int64)) / 1e6
+    co = (w["t_recv_ns"].to_numpy(np.float64) - w["t_intended_ns"].to_numpy(np.float64)) / 1e6
+    return pd.DataFrame({"lat_e2e_ms": e2e, "lat_co_ms": co})
+
+
 def latency_stats(run: RunData) -> dict[str, Any]:
-    """Calculate end-to-end and coordinated omission latency statistics in milliseconds."""
-    deliv = run.deliv
-    t_marks = run.meta.get("t_marks", {})
-    warmup_end_ns = t_marks.get("warmup_end_ns", 0)
-    producers_stop_ns = t_marks.get("producers_stop_ns", int(1e18))
+    """p50, p95, p99, p999, max of lat_e2e; co_p99; confirm_p50/p99; n (all in ms) over W."""
+    t = run_times(run)
+    lat = window_latencies(run)
+    e2e = lat["lat_e2e_ms"].to_numpy()
+    co = lat["lat_co_ms"].to_numpy()
 
-    # Measurement window W: [warmup_end_ns, producers_stop_ns)
-    if not deliv.empty:
-        w_deliv = deliv[(deliv["t_send_ns"] >= warmup_end_ns) & (deliv["t_send_ns"] < producers_stop_ns)]
-        if w_deliv.empty:
-            w_deliv = deliv
-    else:
-        w_deliv = deliv
-
-    if w_deliv.empty:
-        return {
-            "p50": None,
-            "p95": None,
-            "p99": None,
-            "p999": None,
-            "max": None,
-            "min": None,
-            "co_p99": None,
-            "confirm_p50": None,
-            "confirm_p99": None,
-            "n": 0,
-        }
-
-    # E2E Latency: t_recv_ns - t_send_ns (in ms)
-    lat_e2e_ms = (w_deliv["t_recv_ns"].values - w_deliv["t_send_ns"].values) / 1e6
-    n = len(lat_e2e_ms)
-
-    p50 = percentile_nearest_rank(lat_e2e_ms, 50.0)
-    p95 = percentile_nearest_rank(lat_e2e_ms, 95.0)
-    p99 = percentile_nearest_rank(lat_e2e_ms, 99.0)
-    p999 = percentile_nearest_rank(lat_e2e_ms, 99.9)
-    max_lat = float(np.max(lat_e2e_ms)) if n > 0 else None
-    min_lat = float(np.min(lat_e2e_ms)) if n > 0 else None
-
-    # Coordinated omission latency: t_recv_ns - t_intended_ns
-    co_p99 = None
-    if not run.pub.empty:
-        merged = pd.merge(
-            w_deliv,
-            run.pub[["producer_id", "seq", "t_intended_ns"]],
-            on=["producer_id", "seq"],
-            how="inner",
-        )
-        if not merged.empty:
-            lat_co_ms = (merged["t_recv_ns"].values - merged["t_intended_ns"].values) / 1e6
-            co_p99 = percentile_nearest_rank(lat_co_ms, 99.0)
-
-    # Publisher confirms latency: t_confirm_ns - t_send_ns
-    confirm_p50 = None
-    confirm_p99 = None
-    if not run.pub.empty:
-        confirmed = run.pub[run.pub["t_confirm_ns"] > run.pub["t_send_ns"]]
-        if not confirmed.empty:
-            conf_ms = (confirmed["t_confirm_ns"].values - confirmed["t_send_ns"].values) / 1e6
-            confirm_p50 = percentile_nearest_rank(conf_ms, 50.0)
-            confirm_p99 = percentile_nearest_rank(conf_ms, 99.0)
+    pub = run.pub
+    acked = pub[(pub["outcome"] == OUTCOME_ACKED) & (pub["t_send_ns"] >= t.w_start) & (pub["t_send_ns"] < t.w_end)]
+    conf = (acked["t_confirm_ns"].to_numpy(np.int64) - acked["t_send_ns"].to_numpy(np.int64)) / 1e6
 
     return {
-        "p50": p50,
-        "p95": p95,
-        "p99": p99,
-        "p999": p999,
-        "max": max_lat,
-        "min": min_lat,
-        "co_p99": co_p99,
-        "confirm_p50": confirm_p50,
-        "confirm_p99": confirm_p99,
-        "n": n,
+        "p50": percentile_nearest_rank(e2e, 50),
+        "p95": percentile_nearest_rank(e2e, 95),
+        "p99": percentile_nearest_rank(e2e, 99),
+        "p999": percentile_nearest_rank(e2e, 99.9),
+        "max": float(e2e.max()) if e2e.size else None,
+        "min": float(e2e.min()) if e2e.size else None,
+        "co_p99": percentile_nearest_rank(co, 99),
+        "confirm_p50": percentile_nearest_rank(conf, 50),
+        "confirm_p99": percentile_nearest_rank(conf, 99),
+        "n": int(e2e.size),
     }
 
 
-def pooled_cdf(runs: list[RunData], n_points: int = 2000) -> pd.DataFrame:
-    """Pool latencies across runs and generate CDF points."""
-    all_lats: list[float] = []
-    for r in runs:
-        if not r.deliv.empty:
-            lats = (r.deliv["t_recv_ns"].values - r.deliv["t_send_ns"].values) / 1e6
-            all_lats.extend(lats)
-    if not all_lats:
-        return pd.DataFrame({"latency_ms": [], "cdf": []})
-    sorted_lats = np.sort(all_lats)
-    quantiles = np.linspace(0.0, 1.0, min(n_points, len(sorted_lats)))
-    points = np.quantile(sorted_lats, quantiles)
-    return pd.DataFrame({"latency_ms": points, "cdf": quantiles})
+def pooled_cdf(runs: list[RunData], n_points: int | None = None) -> pd.DataFrame:
+    """CDF points from the pooled raw lat_e2e samples of several runs (label figures "pooled").
+
+    Values at the fixed percentile list of §5.2, keeping only those the pooled sample size
+    supports. ``n_points`` is accepted for signature compatibility and ignored.
+    """
+    samples = [window_latencies(r)["lat_e2e_ms"].to_numpy() for r in runs]
+    pooled = np.concatenate(samples) if samples else np.array([], dtype=float)
+    rows = []
+    n = pooled.size
+    for p in CDF_PERCENTILES:
+        if n == 0:
+            break
+        if p == 0:
+            v = float(pooled.min())
+        else:
+            v = percentile_nearest_rank(pooled, p)
+        if v is not None:
+            rows.append({"percentile": float(p), "fraction": p / 100.0, "latency_ms": v, "n": n})
+    return pd.DataFrame(rows, columns=["percentile", "fraction", "latency_ms", "n"])

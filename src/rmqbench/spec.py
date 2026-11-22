@@ -95,7 +95,7 @@ class PhasesSpec(BaseModel):
     duration_s: float | None = None
     pre_fault_s: float | None = None
     post_fault_s: float | None = None
-    drain_timeout_s: float = 30.0
+    drain_timeout_s: float = 60.0
 
 
 class FaultStep(BaseModel):
@@ -130,10 +130,10 @@ class SustainSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    consumed_ratio_min: float = 0.95
-    depth_growth_max: float = 0.02
-    p99_max_ms: float = 1000.0
-    error_ratio_max: float = 0.001
+    min_consumed_ratio: float = 0.95
+    max_depth_growth: float = 0.02
+    max_p99_ms: float = 1000.0
+    max_error_ratio: float = 0.001
     majority: float = 0.5
 
 

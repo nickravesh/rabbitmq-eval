@@ -156,7 +156,8 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_4_rundata_latency_stats(self) -> None:
         """Combination 4: RunData latency stats computed with nearest rank percentiles."""
         b = SyntheticRunBuilder("combo_4")
-        t0 = 1_000_000_000
+        b.set_workload(warmup_s=0.0, duration_s=2.0)
+        t0 = b.t0
         for i in range(1000):
             t_s = t0 + i * 1_000_000
             # 1ms to 1000ms latency
@@ -175,7 +176,7 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_5_rundata_throughput_binning(self) -> None:
         """Combination 5: RunData binned throughput calculates 1 Hz rate."""
         b = SyntheticRunBuilder("combo_5")
-        t0 = b.meta["t_marks"]["t0_ns"]
+        t0 = b.t0
         for s in range(5):
             for i in range(100):
                 t_s = t0 + s * 1_000_000_000 + i * 10_000_000
@@ -301,13 +302,12 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_14_topology_broker_environment_declaration(self) -> None:
         """Combination 14: Topology declaration creates queue config matching specs."""
         env = BrokerEnvironment(topology="cluster3")
-        topo = env.declare_topology(
+        queues, _ = env.build_topology(
             queue_type="quorum",
             queue_count=1,
             delivery_limit=20,
         )
-        assert "queues" in topo
-        q0 = topo["queues"][0]
+        q0 = queues[0]
         assert q0["name"] == "bench.q.0"
         assert q0["arguments"]["x-queue-type"] == "quorum"
         assert q0["arguments"]["x-delivery-limit"] == 20
@@ -315,11 +315,12 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_15_recovery_calculator_with_event_log(self) -> None:
         """Combination 15: EventLog fault events calculate recovery window."""
         b = SyntheticRunBuilder("combo_15")
-        t0 = 10_000_000_000
+        b.set_fault(t_fault_s=5.0, t_stop_s=20.0, warmup_s=0.0)
+        t0 = b.t0
         b.add_event(t_ns=t0, src="bench", event="t_start")
         b.add_event(t_ns=t0 + 5_000_000_000, src="bench", event="t_fault")
         b.add_event(t_ns=t0 + 5_100_000_000, src="fault", event="fault_step", data={"action": "kill", "target": "rabbit1"})
-        b.add_event(t_ns=t0 + 10_000_000_000, src="bench", event="producers_stop")
+        b.add_event(t_ns=t0 + 20_000_000_000, src="bench", event="producers_stop")
 
         # Publishes before fault (0s to 5s)
         for i in range(50):
@@ -329,7 +330,7 @@ class TestTier3CrossFeatureCombinations:
 
         # Confirm outage from t=5.0s to t=8.5s (3.5s outage)
         t_resume = t0 + 8_500_000_000
-        for i in range(15):
+        for i in range(115):  # resume at 8.5 s, run until producers stop at 20 s
             t_s = t_resume + i * 100_000_000
             b.add_pub_row(seq=51 + i, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 10_000_000, outcome=1)
             b.add_deliv_row(seq=51 + i, t_send_ns=t_s, t_recv_ns=t_s + 15_000_000)
@@ -381,24 +382,28 @@ class TestTier3CrossFeatureCombinations:
         """Combination 18: is_sustainable() evaluates consumption ratio threshold."""
         b_pass = SyntheticRunBuilder("combo_18_pass")
         t0 = 1_000_000_000_000
-        b_pass.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
+        b_pass.set_workload(rate_total=10.0, warmup_s=0.0, duration_s=10.0)
+        for k in range(10):
+            b_pass.add_queue_sample(t_ns=b_pass.t0 + int((k + 0.5) * 1e9))
         for i in range(100):
             t_s = t0 + i * 100_000_000
             b_pass.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
             b_pass.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 2_000_000)
         
-        pass_res, _ = is_sustainable(b_pass.build(), SustainSpec(consumed_ratio_min=0.95))
+        pass_res, _ = is_sustainable(b_pass.build(), SustainSpec(min_consumed_ratio=0.95))
         assert pass_res is True
 
         b_fail = SyntheticRunBuilder("combo_18_fail")
-        b_fail.set_workload(rate_total=100.0, warmup_s=0.0, duration_s=10.0)
+        b_fail.set_workload(rate_total=10.0, warmup_s=0.0, duration_s=10.0)
+        for k in range(10):
+            b_fail.add_queue_sample(t_ns=b_fail.t0 + int((k + 0.5) * 1e9))
         for i in range(100):
             t_s = t0 + i * 100_000_000
             b_fail.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
             if i < 80:
                 b_fail.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 2_000_000)
         
-        fail_res, _ = is_sustainable(b_fail.build(), SustainSpec(consumed_ratio_min=0.95))
+        fail_res, _ = is_sustainable(b_fail.build(), SustainSpec(min_consumed_ratio=0.95))
         assert fail_res is False
 
     def test_combo_19_aggregate_configs_grouped_summary(self) -> None:
@@ -432,7 +437,8 @@ class TestTier3CrossFeatureCombinations:
     def test_combo_20_pacer_lag_broker_limited_vs_client_limited(self) -> None:
         """Combination 20: Pacer lag with high inflight classifies as broker-limited."""
         b_broker = SyntheticRunBuilder("combo_20_broker")
-        t0 = 1_000_000_000
+        b_broker.set_workload(warmup_s=0.0, duration_s=1.0, max_inflight=500)
+        t0 = b_broker.t0
         for i in range(50):
             t_s = t0 + i * 10_000_000
             b_broker.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
@@ -445,6 +451,7 @@ class TestTier3CrossFeatureCombinations:
 
         # Worker experiencing pacer lag with LOW inflight (producer host CPU saturated)
         b_client = SyntheticRunBuilder("combo_20_client")
+        b_client.set_workload(warmup_s=0.0, duration_s=1.0, max_inflight=500)
         for i in range(50):
             t_s = t0 + i * 10_000_000
             b_client.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 1_000_000, outcome=1)
@@ -457,7 +464,9 @@ class TestTier3CrossFeatureCombinations:
         """Combination 21: Pooled CDF across multiple valid runs combines samples."""
         b1 = SyntheticRunBuilder("combo_21_r1")
         b2 = SyntheticRunBuilder("combo_21_r2")
-        t0 = 1_000_000_000
+        b1.set_workload(warmup_s=0.0, duration_s=1.0)
+        b2.set_workload(warmup_s=0.0, duration_s=1.0)
+        t0 = b1.t0
         for i in range(10):
             t_s = t0 + i * 1_000_000
             b1.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + (i + 1) * 1_000_000)
@@ -466,7 +475,8 @@ class TestTier3CrossFeatureCombinations:
         df_cdf = pooled_cdf([b1.build(), b2.build()], n_points=20)
         assert not df_cdf.empty
         assert "latency_ms" in df_cdf.columns
-        assert "cdf" in df_cdf.columns
+        assert "fraction" in df_cdf.columns
+        assert df_cdf["n"].iloc[0] == 20  # pooled raw samples of both runs
         assert df_cdf["latency_ms"].is_monotonic_increasing
 
     def test_combo_22_dynamic_target_resolver_fault_injector(self) -> None:
@@ -495,7 +505,8 @@ class TestTier3CrossFeatureCombinations:
 
         flags = run_flags(run_data)
         assert "drain_incomplete" in flags
-        assert is_valid(flags) is False
+        # §5.6: drain_incomplete runs stay valid; they are excluded from reliability aggregates only
+        assert is_valid(flags) is True
 
     def test_combo_24_cli_plan_generation_file(self, tmp_path: Path) -> None:
         """Combination 24: CLI plan command generates valid JSON execution plan."""

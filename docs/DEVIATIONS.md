@@ -14,3 +14,18 @@
 - **Plan Section**: §3.3 fetch_dashboards.sh downloads the 3 official RabbitMQ dashboards.
 - **Departure**: Upstream v4.4.1 naming for quorum queue dashboard is `RabbitMQ-Quorum-Queues-Raft.json` (saved as `RabbitMQ-Quorum-Queues.json`).
 - **Rationale**: In RabbitMQ 4.4.1, the upstream repository named the quorum queue dashboard `RabbitMQ-Quorum-Queues-Raft.json`. Downloading from this exact URL ensures the official dashboard is fetched without 404 errors.
+
+## DEV-004: Git commit and host facts passed into the bench container
+- **Plan Section**: §4.6 `meta.software.git_commit/git_dirty`, `meta.host.*`.
+- **Departure**: The bench container has no `git` and cannot see macOS. The Makefile passes `RMQ_GIT_COMMIT`, `RMQ_GIT_DIRTY` and `RMQ_COMPOSE_VERSION` to every `docker exec bench …`, and `scripts/host_info.sh` writes `results/host_info.json` (model, chip, CPUs, RAM, macOS, AC power) before `smoke`, `smoke-cluster`, `calibrate` and `run`. `meta.json` copies both. Values that cannot be determined are stored as `null`, never as placeholders.
+- **Rationale**: Before this change every `meta.json` had `git_commit: "unknown"` (so §7.6 code-freeze checks were impossible) and a hard-coded 16 GiB host RAM.
+
+## DEV-005: Interpretation of two §5.5 / §5.2 corner cases
+- **R2 sentinel (§5.5)**: taken literally, the pair (last delivery, `t_drain`) always exceeds `G_c` because the drain rule waits ≥ 3 s without deliveries, so every fault run would report `consume_never_resumed`. A consume stall is counted only if it starts more than `G_c` before `t_stop` (consumption stopped while producers were still running). Test C1–C6 expectations are unchanged.
+- **Latency window of fault runs (§5.2)**: fault runs have no `W`; their per-run latency percentiles use `[t0 + warmup_s, t_stop)` (the whole post-warm-up production period). The same period is used for the `client_limited`/`bench_cpu_saturated` window of §5.6 ("whole production period" = `[t0, t_stop)`).
+- **`t_stop`**: stored as the scheduled producers-stop instant (`meta.timing.marks_ns.producers_stop`), not the moment producer processes finished awaiting pending confirms.
+
+## DEV-006: Container stats streamed, management API polled on a fixed grid
+- **Plan Section**: §2.6 `collect/sampler.py`, D23 (1 Hz).
+- **Departure**: `docker stats` is read via one streaming reader per container (`stats(stream=True)`, ≈1 Hz) instead of a blocking call inside the 1 Hz loop; queue/node samples are taken on a drift-free 1-s grid. The `bench` container is sampled too (needed for `bench_cpu_saturated`).
+- **Rationale**: the blocking call took ~1–2 s per container, so the old sampler ran at ~0.4 Hz (2–3 s gaps), violating D23.
