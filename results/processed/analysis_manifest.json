@@ -1,0 +1,146 @@
+{
+  "generated_utc": "2026-11-22T22:30:50Z",
+  "git_commit": "40b3d20fecc43723c9984c5a21999de9acfd0998",
+  "n_runs": 44,
+  "experiments": {
+    "calibrate_single": {
+      "runs": 24,
+      "ok": 24,
+      "valid": 24,
+      "git_commits": [
+        "422e29e9294194d78c5d2a9ba021ad43751264f9"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_ceiling_perftest_single": {
+      "runs": 3,
+      "ok": 3,
+      "valid": 3,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_harness_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "crosscheck_perftest_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "40b3d20fecc43723c9984c5a21999de9acfd0998"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "smoke_cluster3": {
+      "runs": 1,
+      "ok": 1,
+      "valid": 1,
+      "git_commits": [
+        "a8241cbbd0f537751a02afda47c256e3939ac47d"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "smoke_single": {
+      "runs": 4,
+      "ok": 4,
+      "valid": 4,
+      "git_commits": [
+        "a8241cbbd0f537751a02afda47c256e3939ac47d"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    }
+  },
+  "invalid_runs": [],
+  "failed_runs": [],
+  "drain_incomplete_runs": [],
+  "flagged_runs": [
+    {
+      "run_id": "calibrate_single__c07_467c989f__r01",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep1",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c07_467c989f__r02",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep2",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c07_467c989f__r03",
+      "run_dir": "results/raw/calibrate_single/c07_467c989f/rep3",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r01",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep1",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r02",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep2",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "calibrate_single__c08_cbf08565__r03",
+      "run_dir": "results/raw/calibrate_single/c08_cbf08565/rep3",
+      "status": "ok",
+      "reason": "client_limited"
+    },
+    {
+      "run_id": "smoke_cluster3__c01_37a8eec1__r01",
+      "run_dir": "results/raw/smoke_cluster3/c01_37a8eec1/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    }
+  ],
+  "tables": {
+    "runs.csv": 44,
+    "configs.csv": 16,
+    "peak_sustainable.csv": 5,
+    "reliability.csv": 1,
+    "recovery.csv": 1,
+    "perftest.csv": 3
+  }
+}

@@ -1,3 +1,8 @@
+> **Superseded (2026-11-22).** This guide was written by the previous tool and misstated the Phase 3
+> scope and test counts. The authoritative sources are `implementation-plan.md` (§8 build order),
+> `docs/WORKLOG.md` and `docs/DEVIATIONS.md`. Current state: tag `phase-3`; next is Phase 4
+> (E1–E3 specs, pilots, figures).
+
 # Resume Guide: rabbitmq-eval
 
 > **Status at Pause (2026-11-22):**

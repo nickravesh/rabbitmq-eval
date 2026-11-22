@@ -42,8 +42,8 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
         return {"status": f"skipped: no valid steady configs in {exps}"}
 
     apply_style()
-    fig, axes = plt.subplots(1, 3, sharey=True)
-    fig.subplots_adjust(left=0.07, right=0.99, top=0.84, bottom=0.24, wspace=0.08)
+    fig, axes = plt.subplots(1, 3, sharey=True, sharex=True)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.78, bottom=0.24, wspace=0.08)
     peaks: dict[tuple[str, str], float | None] = {}
     footnotes = []
     all_lat = []
@@ -82,6 +82,7 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
                         fontsize=11, va="top")
             footnotes.append(f"{qt}-{topo}: n valid reps per point = "
                              + ", ".join(str(int(n)) for n in s["n_valid"]))
+    axes[0].xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v / 1000:g}k" if v else "0"))
     axes[0].set_ylabel("end-to-end latency (ms)")
     axes[0].set_yscale("log")
     if all_lat:
@@ -90,7 +91,7 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
                for p in ("p50", "p95", "p99")]
     handles.append(plt.Line2D([], [], color="#333333", marker="o", markerfacecolor="white", linestyle="none",
                               label="hollow: client-limited"))
-    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.92))
+    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.935), fontsize=12)
     fig.suptitle(_takeaway(peaks), fontsize=16, y=0.99)
     note = "; ".join(footnotes) + f". Error bars: p99 min-max over valid reps. Source: {', '.join(exps)}."
     caption(fig, CAPTION, note)

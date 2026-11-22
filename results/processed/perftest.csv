@@ -1,0 +1,4 @@
+experiment,config_id,queue_type,persistent,size_bytes,topology,recv_rate_median,recv_rate_min,recv_rate_max,mb_s_median,lat_median_us_median,n_reps
+crosscheck_ceiling_perftest_single,c01_37a8eec1,classic,False,1024,single,37987.02222222222,37950.97777777778,38114.57777777778,38.898710755555555,116871.0,3
+crosscheck_perftest_single,c01_610d947d,classic,True,1024,single,2001.0,2000.888888888889,2001.1333333333334,2.049024,151.0,3
+crosscheck_perftest_single,c02_395d785d,quorum,True,1024,single,2000.9565217391305,2000.8666666666666,2001.0666666666666,2.0489794782608697,283.0,3

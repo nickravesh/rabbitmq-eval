@@ -1,0 +1,6 @@
+experiment,series_label,peak_sustainable,first_failing_rate,knee_found
+calibrate_single,classic-single-transient-1024B-1p1c,8000.0,10000.0,True
+crosscheck_harness_single,classic-single-1024B-1p1c,2000.0,,False
+crosscheck_harness_single,quorum-single-1024B-1p1c,2000.0,,False
+smoke_single,classic-single-1024B-1p1c,500.0,,False
+smoke_single,quorum-single-1024B-1p1c,500.0,,False

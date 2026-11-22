@@ -1,0 +1,2 @@
+experiment,config_id,label,fault_name,queue_type,topology,n_reps,n_valid,outage_s_median,outage_s_min,outage_s_max,consume_stall_s_median,consume_stall_s_min,consume_stall_s_max,t_recovered_s_median,t_recovered_s_min,t_recovered_s_max,t_drained_s_median,t_drained_s_min,t_drained_s_max,n_fault_invisible,n_never_resumed,n_never_recovered
+smoke_cluster3,c01_37a8eec1,quorum-500,,quorum,cluster3,1,1,0.203069417,0.203069417,0.203069417,0.0,0.0,0.0,0.9998342030000007,0.9998342030000007,0.9998342030000007,17.106479758,17.106479758,17.106479758,0,0,0

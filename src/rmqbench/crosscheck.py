@@ -24,7 +24,10 @@ def _median(s: pd.Series) -> float | None:
 
 def _range(s: pd.Series) -> str:
     v = pd.to_numeric(s, errors="coerce").dropna()
-    return f"{v.min():.3g}-{v.max():.3g}" if not v.empty else "n/a"
+    if v.empty:
+        return "n/a"
+    fmt = "{:.1f}" if v.abs().max() >= 10 else "{:.3f}"
+    return f"{fmt.format(v.min())}-{fmt.format(v.max())}"
 
 
 def evaluate(runs: pd.DataFrame, calibration: dict[str, Any] | None) -> dict[str, Any]:
