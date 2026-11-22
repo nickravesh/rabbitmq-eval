@@ -8,19 +8,24 @@ from typing import Any
 
 @dataclass
 class RateProfile:
-    """Rate profile supporting steady rate and scheduled burst rate."""
+    """Rate profile supporting steady rate, scheduled burst rate, and linear ramp."""
 
     base_rate: float = 1000.0
     burst_factor: float = 1.0
     burst_at_s: float = 0.0
     burst_duration_s: float = 0.0
     warmup_s: float = 0.0
+    ramp_from_rate: float | None = None
+    ramp_to_rate: float | None = None
+    ramp_duration_s: float | None = None
 
     @classmethod
     def from_workload(
         cls,
         spec_workload: Any,
+        n_producers: float | None = None,
         warmup_s: float = 0.0,
+        **kwargs: Any,
     ) -> RateProfile:
         """Construct RateProfile from workload spec or dictionary."""
         if hasattr(spec_workload, "model_dump"):
@@ -30,20 +35,57 @@ class RateProfile:
         else:
             data = getattr(spec_workload, "__dict__", {})
 
-        base_rate = float(data.get("rate_total", 1000.0)) / max(1, int(data.get("producers", 1)))
+        if isinstance(n_producers, float) and "warmup_s" not in kwargs:
+            warmup_s = n_producers
+            num_prod = int(data.get("producers", 1))
+        elif n_producers is not None:
+            num_prod = int(n_producers)
+        else:
+            num_prod = int(data.get("producers", 1))
+        num_prod = max(1, num_prod)
+
+        base_rate = float(data.get("rate_total", 1000.0)) / num_prod
         burst_factor = float(data.get("burst_factor", 1.0) or 1.0)
         burst_at_s = float(data.get("burst_at_s", 0.0) or 0.0)
         burst_duration_s = float(data.get("burst_duration_s", 0.0) or 0.0)
+
+        ramp_data = data.get("ramp") or {}
+        ramp_from = ramp_data.get("from_rate")
+        ramp_to = ramp_data.get("to_rate")
+        ramp_dur = ramp_data.get("duration_s")
+        ramp_from_rate = (float(ramp_from) / num_prod) if ramp_from is not None else None
+        ramp_to_rate = (float(ramp_to) / num_prod) if ramp_to is not None else None
+        ramp_duration_s = float(ramp_dur) if ramp_dur is not None else None
+
         return cls(
             base_rate=base_rate,
             burst_factor=burst_factor,
             burst_at_s=burst_at_s,
             burst_duration_s=burst_duration_s,
             warmup_s=warmup_s,
+            ramp_from_rate=ramp_from_rate,
+            ramp_to_rate=ramp_to_rate,
+            ramp_duration_s=ramp_duration_s,
         )
 
     def rate_at(self, t_rel_s: float) -> float:
         """Return scheduled rate at relative second t_rel_s."""
+        if (
+            self.ramp_duration_s is not None
+            and self.ramp_duration_s > 0
+            and self.ramp_from_rate is not None
+            and self.ramp_to_rate is not None
+        ):
+            start_s = self.warmup_s
+            end_s = start_s + self.ramp_duration_s
+            if t_rel_s <= start_s:
+                return self.ramp_from_rate
+            elif t_rel_s >= end_s:
+                return self.ramp_to_rate
+            else:
+                frac = (t_rel_s - start_s) / self.ramp_duration_s
+                return self.ramp_from_rate + frac * (self.ramp_to_rate - self.ramp_from_rate)
+
         if self.burst_duration_s > 0 and self.burst_factor > 1.0:
             start_s = self.warmup_s + self.burst_at_s
             end_s = start_s + self.burst_duration_s
@@ -69,6 +111,15 @@ class Pacer:
         self.cur_intended_ns = t_zero_ns
         self.slots_emitted = 0
         self.skipped_slots = 0
+
+    def next_wakeup_ns(self) -> int:
+        """Return the monotonic nanosecond timestamp when the next slot is due."""
+        t_rel_s = (self.cur_intended_ns - self.t_zero_ns) / 1e9
+        rate = self.profile.rate_at(t_rel_s)
+        if rate <= 0:
+            return self.cur_intended_ns + 1_000_000_000
+        interval_ns = int(1e9 / rate)
+        return self.cur_intended_ns + interval_ns
 
     def due(self, now_ns: int) -> list[int]:
         """Return list of intended times for all slots due up to now_ns."""

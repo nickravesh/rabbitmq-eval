@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import array
 from pathlib import Path
+from typing import Any
+
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
+
+OUTCOME_ACKED = 1
+OUTCOME_NACKED = 2
+OUTCOME_UNKNOWN = 3
+OUTCOME_UNCONFIRMED = 4
+OUTCOME_RETURNED = 5
 
 
 class PublishLog:
@@ -22,18 +31,41 @@ class PublishLog:
     def append(
         self,
         seq: int,
-        producer_id: int,
-        t_intended_ns: int,
-        t_send_ns: int,
-        t_confirm_ns: int,
-        outcome: int,
+        *args: int,
+        producer_id: int | None = None,
+        t_intended_ns: int | None = None,
+        t_send_ns: int | None = None,
+        t_confirm_ns: int | None = None,
+        outcome: int | None = None,
+        **kwargs: Any,
     ) -> None:
+        if args:
+            if len(args) == 4:
+                # 5-arg form: append(seq, t_intended_ns, t_send_ns, t_confirm_ns, outcome)
+                _pid = producer_id if producer_id is not None else kwargs.get("producer_id", 0)
+                _t_int, _t_snd, _t_cnf, _out = args
+            elif len(args) >= 5:
+                # 6-arg form: append(seq, producer_id, t_intended_ns, t_send_ns, t_confirm_ns, outcome)
+                _pid, _t_int, _t_snd, _t_cnf, _out = args[:5]
+            else:
+                _pid = producer_id or 0
+                _t_int = args[0] if len(args) > 0 else (t_intended_ns or 0)
+                _t_snd = args[1] if len(args) > 1 else (t_send_ns or 0)
+                _t_cnf = args[2] if len(args) > 2 else (t_confirm_ns or 0)
+                _out = outcome or 0
+        else:
+            _pid = producer_id if producer_id is not None else kwargs.get("producer_id", 0)
+            _t_int = t_intended_ns if t_intended_ns is not None else kwargs.get("t_intended_ns", 0)
+            _t_snd = t_send_ns if t_send_ns is not None else kwargs.get("t_send_ns", 0)
+            _t_cnf = t_confirm_ns if t_confirm_ns is not None else kwargs.get("t_confirm_ns", 0)
+            _out = outcome if outcome is not None else kwargs.get("outcome", 0)
+
         self.seq.append(seq)
-        self.producer_id.append(producer_id)
-        self.t_intended_ns.append(t_intended_ns)
-        self.t_send_ns.append(t_send_ns)
-        self.t_confirm_ns.append(t_confirm_ns)
-        self.outcome.append(outcome)
+        self.producer_id.append(_pid)
+        self.t_intended_ns.append(_t_int)
+        self.t_send_ns.append(_t_snd)
+        self.t_confirm_ns.append(_t_cnf)
+        self.outcome.append(_out)
 
     def __len__(self) -> int:
         return len(self.seq)
@@ -65,6 +97,8 @@ class PublishLog:
         )
         pq.write_table(table, p, compression=compression)
 
+    to_parquet = flush_parquet
+
 
 class DeliveryLog:
     """In-memory log for consumer delivery records flushed to Parquet."""
@@ -75,7 +109,7 @@ class DeliveryLog:
         self.seq = array.array("Q")  # uint64
         self.t_send_ns = array.array("q")  # int64
         self.t_recv_ns = array.array("q")  # int64
-        self.redelivered: list[bool] = []
+        self.redelivered = array.array("B")  # uint8: 0=False, 1=True
 
     def append(
         self,
@@ -91,7 +125,7 @@ class DeliveryLog:
         self.seq.append(seq)
         self.t_send_ns.append(t_send_ns)
         self.t_recv_ns.append(t_recv_ns)
-        self.redelivered.append(bool(redelivered))
+        self.redelivered.append(1 if redelivered else 0)
 
     def __len__(self) -> int:
         return len(self.seq)
@@ -117,8 +151,10 @@ class DeliveryLog:
                 pa.array(self.seq, type=pa.uint64()),
                 pa.array(self.t_send_ns, type=pa.int64()),
                 pa.array(self.t_recv_ns, type=pa.int64()),
-                pa.array(self.redelivered, type=pa.bool_()),
+                pc.cast(pa.array(self.redelivered, type=pa.uint8()), pa.bool_()),
             ],
             schema=schema,
         )
         pq.write_table(table, p, compression=compression)
+
+    to_parquet = flush_parquet

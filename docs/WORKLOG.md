@@ -15,3 +15,13 @@
 - 2026-11-22: Remediation: Added explicit .PHONY declarations to Makefile to prevent file/directory collisions (e.g. slides/); committed tests, experiment configs, and core fixes; updated phase-0 tag.
 - 2026-11-22: Remediation: Completed Tier 3 cross-feature and Tier 4 scenario E2E test suites with zero tautologies; unmasked unit tests in pyproject.toml; verified all 298 unit and e2e tests pass.
 - 2026-11-22: Remediation: Aligned phase-0 tag with current HEAD on master after Iteration 2 gate audit.
+- 2026-11-22: Phase 1 (Workload Core Harness) implemented and verified:
+  - Header converted to typing.NamedTuple (8 fields) for K1 tuple compatibility and attribute access.
+  - Pacer enhanced with next_wakeup_ns(), linear ramp profile interpolation, and flexible from_workload signature.
+  - Logs updated with outcome constants (OUTCOME_ACKED..OUTCOME_RETURNED), array.array('B') bool cast for redelivered flags, and to_parquet aliases.
+  - AmqpLink implemented with explicit aio_pika raw connect, 2s attempt timeout, round-robin failover, and connection_lost/restored events.
+  - WorkerStats/WorkerStatsMonitor implemented with 10ms loop lag probe (p99 tracking), 1Hz 16-column periodic stats writer, and CPU % calculation.
+  - WorkerControl implemented with multiprocessing spawn primitives, barriers, and crash request signaling.
+  - Producer and Consumer implemented with publisher confirms, bounded in-flight semaphore, open-loop pacer with skip_to outage slot dropping, record-first delivery logging, and crash injection semantics.
+  - Created tests/unit/test_pacer.py and scripts/dev_run.py (exercising baseline classic/quorum, broker kill, and consumer crash scenarios).
+  - All unit tests (12/12) and dev verification suite passed cleanly. All 304 project unit and e2e tests passed. Evidence saved to docs/evidence/phase-1.txt. Tagged phase-1.

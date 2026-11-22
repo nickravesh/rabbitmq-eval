@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import random
 import struct
 import zlib
+from typing import NamedTuple
 
 HEADER = struct.Struct(">4sBBHQQQI")
 HEADER_SIZE = 36
@@ -13,9 +13,8 @@ MAGIC = b"RMQB"
 VERSION = 1
 
 
-@dataclass(frozen=True)
-class Header:
-    """Decoded message header representation."""
+class Header(NamedTuple):
+    """Decoded message header representation (36-byte binary header)."""
 
     magic: bytes
     version: int
