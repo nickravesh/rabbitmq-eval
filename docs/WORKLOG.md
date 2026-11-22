@@ -13,3 +13,4 @@
 - 2026-11-21: Executed full Phase 0 acceptance verification suite; real command evidence saved to docs/evidence/phase-0.txt and docs/evidence/images.txt.
 - 2026-11-21: Phase 0 complete and verified. Tagged phase-0.
 - 2026-11-22: Remediation: Added explicit .PHONY declarations to Makefile to prevent file/directory collisions (e.g. slides/); committed tests, experiment configs, and core fixes; updated phase-0 tag.
+- 2026-11-22: Remediation: Completed Tier 3 cross-feature and Tier 4 scenario E2E test suites with zero tautologies; unmasked unit tests in pyproject.toml; verified all 298 unit and e2e tests pass.

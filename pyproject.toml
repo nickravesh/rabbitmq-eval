@@ -22,7 +22,7 @@ markers = [
   "integration: needs the running Docker environment",
   "e2e: mark test as end-to-end scenario test",
 ]
-addopts = "-m 'not integration and not e2e' --ignore=tests/unit --ignore=tests/integration"
+addopts = "-m 'not integration and not e2e'"
 
 [tool.ruff]
 line-length = 100
