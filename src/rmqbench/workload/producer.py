@@ -165,12 +165,12 @@ async def producer_main(cfg: ProducerConfig, ctl: WorkerControl) -> None:
                     await exch.publish(msg, routing_key=routing_key, mandatory=True)
                     outcome = OUTCOME_UNCONFIRMED
                     t_confirm = 0
-        except DeliveryError:
-            outcome = OUTCOME_NACKED
-            t_confirm = time.monotonic_ns()
         except PublishError:
             outcome = OUTCOME_RETURNED
             t_confirm = 0
+        except DeliveryError:
+            outcome = OUTCOME_NACKED
+            t_confirm = time.monotonic_ns()
         except BaseException:  # noqa: BLE001
             outcome = OUTCOME_UNKNOWN
             t_confirm = 0

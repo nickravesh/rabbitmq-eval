@@ -25,3 +25,4 @@
   - Producer and Consumer implemented with publisher confirms, bounded in-flight semaphore, open-loop pacer with skip_to outage slot dropping, record-first delivery logging, and crash injection semantics.
   - Created tests/unit/test_pacer.py and scripts/dev_run.py (exercising baseline classic/quorum, broker kill, and consumer crash scenarios).
   - All unit tests (12/12) and dev verification suite passed cleanly. All 304 project unit and e2e tests passed. Evidence saved to docs/evidence/phase-1.txt. Tagged phase-1.
+- 2026-11-22: Phase 1 Iteration 2 Bug Fix: Resolved PublishError exception shadowing in src/rmqbench/workload/producer.py (swapped except PublishError before except DeliveryError so unroutable returned messages produce OUTCOME_RETURNED with t_confirm=0); added unit tests in tests/unit/test_pacer.py; verified all 15 unit tests, 307 project tests, and scripts/dev_run.py pass; updated docs/evidence/phase-1.txt; updated phase-1 tag.
