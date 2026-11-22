@@ -170,6 +170,49 @@ class RunOrchestrator:
             time.sleep(max(0.0, 1.0 - (time.monotonic() - t_poll)))
         return "timeout"
 
+    def _run_perftest(
+        self,
+        item: RunItem,
+        run_dir: Path,
+        events: EventLog,
+        benv: BrokerEnvironment,
+        meta: dict[str, Any],
+        sampler: Sampler,
+        reset_timings: dict[str, Any],
+        timings: dict[str, Any],
+    ) -> RunResult:
+        """One PerfTest run: sampler on, PerfTest container for perftest.time_s, sampler off."""
+        from rmqbench.perftest import PerfTestRunner
+
+        image = os.getenv("PERFTEST_IMAGE", "pivotalrabbitmq/perf-test:2.26.0")
+        uri_node = item.config.queue.home_node
+        sampler.start()
+        try:
+            t_start_ns = events.emit("t_start")
+            PerfTestRunner(self.docker_client, self.env, image).run(item.config, run_dir, item.run_id, uri_node)
+            t_end_ns = events.emit("producers_stop")
+        finally:
+            sampler.stop()
+        for node in benv.nodes:
+            try:
+                (run_dir / f"broker-{node}.log").write_bytes(self.docker_client.containers.get(node).logs(tail=2000))
+            except Exception:
+                (run_dir / f"broker-{node}.log").write_text("", encoding="utf-8")
+        flags: list[str] = []
+        finalize_meta(
+            meta, status="ok", flags=flags, drain_status="n/a", t_start_ns=t_start_ns,
+            marks_ns={"producers_stop": t_end_ns, "run_end": time.monotonic_ns()}, reset_s=reset_timings,
+        )
+        (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        (run_dir / "run_complete.json").write_text(json.dumps(
+            {"status": "ok", "flags": flags, "drain_status": "n/a", "valid": True}, indent=2), encoding="utf-8")
+        events.emit("run_end", status="ok", flags=flags)
+        cooldown = item.config.cooldown_s if self.cooldown_s is None else min(item.config.cooldown_s, self.cooldown_s)
+        if cooldown > 0:
+            time.sleep(cooldown)
+        return RunResult(run_id=item.run_id, status="ok", flags=flags, drain_status="n/a",
+                         run_dir=run_dir, timings=timings)
+
     def run_one(self, item: RunItem) -> RunResult:
         """Execute a single planned run item end-to-end per §2.6."""
         run_dir = self.results_dir / item.experiment / item.config.config_id / f"rep{item.rep}"
@@ -209,8 +252,11 @@ class RunOrchestrator:
             reset_timings = benv.reset()
             timings["reset"] = reset_timings
 
-            # Step 2: Declare topology
-            topo = benv.declare_topology(cfg=item.config)
+            # Step 2: Declare topology (PerfTest declares its own queue: §2.6 perftest.py)
+            if item.config.tool == "perftest":
+                topo = {"queues": [{"name": "bench.q.0"}]}
+            else:
+                topo = benv.declare_topology(cfg=item.config)
 
             # Partial meta.json at start so a crashed run still has context (§4.6)
             meta = collect_meta(
@@ -228,11 +274,14 @@ class RunOrchestrator:
             )
             (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-            # Step 3: Handle perftest tool
+            # Step 3: PerfTest runs (E1, cross-check) use their own lifecycle
             if item.config.tool == "perftest":
-                from rmqbench.perftest import PerfTestRunner
-                # Delegate to PerfTest runner if requested
-                pass
+                sampler = Sampler(
+                    output_dir=run_dir, nodes=benv.nodes, queues=["bench.q.0"],
+                    containers=[*benv.nodes, "bench"], interval_s=1.0,
+                    docker_client=self.docker_client, env=self.env,
+                )
+                return self._run_perftest(item, run_dir, events, benv, meta, sampler, reset_timings, timings)
 
             # Step 4: Worker coordination setup
             queue_names = [q["name"] for q in topo["queues"]]

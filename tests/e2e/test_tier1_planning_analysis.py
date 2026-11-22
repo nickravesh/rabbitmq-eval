@@ -199,9 +199,9 @@ def test_perftest_parser_sample_fixture() -> None:
     """Feature 19: PerfTest parser extracts timeseries from fixture sample."""
     sample_text = Path("tests/fixtures/perftest_2.26.0_sample.txt").read_text(encoding="utf-8")
     df = parse_perftest_output(sample_text)
-    assert len(df) == 30
+    assert len(df) == 20  # real 20-s capture of perf-test 2.26.0
     assert df["t_s"].iloc[0] == 1.0
-    assert df["send_rate"].iloc[0] == pytest.approx(1998.0, rel=1e-3)
+    assert df["send_rate"].iloc[0] == 2002.0
 
 
 def test_perftest_parser_columns() -> None:

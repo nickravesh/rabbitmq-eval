@@ -1,0 +1,24 @@
+name: calibrate_single
+description: "§7.5 client-ceiling calibration: single node, classic queue, transient 1 KB messages, 1 producer / 1 consumer, confirms on; per-producer rate steps (not scaled)"
+tool: harness
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload:
+  producers: 1
+  consumers: 1
+  rate_total: 1000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: false
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+phases: { warmup_s: 10, duration_s: 20, drain_timeout_s: 60 }
+grid:
+  "workload.rate_total": [1000, 2000, 3000, 4000, 6000, 8000, 10000, 12000]
+label: "classic-transient-{workload.rate_total}"

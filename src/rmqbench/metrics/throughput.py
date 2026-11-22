@@ -145,7 +145,7 @@ def is_sustainable(
 
     if flags is None:
         flags = run_flags(run)
-    c5 = "client_limited" not in flags and "bench_cpu_saturated" not in flags
+    c5 = not ({"client_limited", "bench_cpu_saturated", "above_calibration_cap"} & set(flags))
 
     ok = bool(c1 and c2 and c3 and c4 and c5)
     return ok, {

@@ -424,60 +424,9 @@ class TestTier4RealWorldScenarios:
         assert rec is not None
         assert 14.5 <= rec["outage_s"] <= 15.5
 
-    def test_scenario_7_perftest_cross_check_parity_cc1_cc2(self) -> None:
-        """Scenario 7: PerfTest Cross-Check Parity Verification (CC1 & CC2 per §7.3).
-
-        Cross-check against pivotalrabbitmq/perf-test sample output:
-        - Throughput parity within ±5%
-        - Latency p50 parity within max(1.0 ms, 30% of PerfTest p50)
-        """
-        sample_path = REPO_ROOT / "tests" / "fixtures" / "perftest_2.26.0_sample.txt"
-        assert sample_path.exists(), f"Fixture missing: {sample_path}"
-        pt_df = parse_perftest_output(sample_path)
-        assert not pt_df.empty
-
-        pt_recv_rate = pt_df["recv_rate"].mean()
-        pt_p50_ms = pt_df["lat_median_us"].mean() / 1000.0  # us to ms
-
-        # CC1 Classic Queue Run
-        b_cc1 = SyntheticRunBuilder("cc1_classic_run")
-        b_cc1.set_workload(rate_total=2000.0, warmup_s=0.0, duration_s=10.0)
-        t0 = b_cc1.t0
-        # Generate 20,000 deliveries at ~1995 msg/s (matching PerfTest)
-        for i in range(20000):
-            t_s = t0 + int(i * 501_000)  # ~1996 msg/s
-            b_cc1.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 400_000, outcome=OUTCOME_ACKED)
-            # Latency matching PerfTest ~0.536 ms (536 us)
-            b_cc1.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 540_000)
-
-        run_cc1 = b_cc1.build()
-        stats_cc1 = latency_stats(run_cc1)
-        binned_cc1 = bin_rates(run_cc1)
-        harness_cc1_rate = binned_cc1["consumed"].iloc[:10].mean()
-
-        rate_delta_cc1 = abs(harness_cc1_rate - pt_recv_rate) / pt_recv_rate
-        assert rate_delta_cc1 <= 0.05, f"CC1 rate delta {rate_delta_cc1:.3f} exceeds 5%"
-        p50_allowed_cc1 = max(1.0, 0.30 * pt_p50_ms)
-        assert abs(stats_cc1["p50"] - pt_p50_ms) <= p50_allowed_cc1
-
-        # CC2 Quorum Queue Run
-        b_cc2 = SyntheticRunBuilder("cc2_quorum_run")
-        b_cc2.set_workload(rate_total=2000.0, warmup_s=0.0, duration_s=10.0)
-        t0 = b_cc2.t0
-        for i in range(20000):
-            t_s = t0 + int(i * 501_500)  # ~1994 msg/s
-            b_cc2.add_pub_row(seq=i + 1, t_intended_ns=t_s, t_send_ns=t_s, t_confirm_ns=t_s + 600_000, outcome=OUTCOME_ACKED)
-            b_cc2.add_deliv_row(seq=i + 1, t_send_ns=t_s, t_recv_ns=t_s + 580_000)
-
-        run_cc2 = b_cc2.build()
-        stats_cc2 = latency_stats(run_cc2)
-        binned_cc2 = bin_rates(run_cc2)
-        harness_cc2_rate = binned_cc2["consumed"].iloc[:10].mean()
-
-        rate_delta_cc2 = abs(harness_cc2_rate - pt_recv_rate) / pt_recv_rate
-        assert rate_delta_cc2 <= 0.05, f"CC2 rate delta {rate_delta_cc2:.3f} exceeds 5%"
-        p50_allowed_cc2 = max(1.0, 0.30 * pt_p50_ms)
-        assert abs(stats_cc2["p50"] - pt_p50_ms) <= p50_allowed_cc2
+    # Scenario 7 (a "PerfTest cross-check" on synthetic harness data against the old, fabricated
+    # PerfTest fixture) was removed: it could not detect a real discrepancy. The real CC1/CC2
+    # cross-check (§7.3) is executed live; see docs/evidence/crosscheck.md.
 
     def test_scenario_8_batch_runner_lifecycle_and_resumption(self, tmp_path: Path) -> None:
         """Scenario 8: End-to-End Batch Runner Lifecycle with Plan Resumption (§2.6, §7.7).

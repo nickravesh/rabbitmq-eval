@@ -145,21 +145,61 @@ def run(
 
 
 @app.command()
-def calibrate() -> None:
-    """Run client rate calibration."""
-    typer.echo("Calibrating client rate limits...")
+def calibrate(
+    summarize_only: bool = typer.Option(False, "--summarize-only", help="Recompute calibration.json from existing runs"),
+) -> None:
+    """§7.5 calibration: run experiments/calibrate_single.yaml, write results/calibration.json."""
+    from rmqbench.calibrate import run_calibration, write_calibration
+
+    payload = write_calibration(bench_cpus=load_runtime_env().bench_cpus) if summarize_only else run_calibration()
+    for rate, st in payload["per_step"].items():
+        colour = typer.colors.GREEN if st["clean"] else typer.colors.RED
+        typer.secho(f"  {rate:>6} msg/s/producer  reps={st['reps']} ok={st['ok']} flagged={st['flagged']} "
+                    f"consumed={st['consumed_mean']}", fg=colour)
+    typer.echo(f"max_clean_rate_per_producer = {payload['max_clean_rate_per_producer']}")
+    if payload.get("batch", {}).get("failed"):
+        raise typer.Exit(code=1)
 
 
 @app.command()
-def analyze() -> None:
-    """Process raw run logs and generate analysis tables."""
-    typer.echo("Analyzing raw experiment results...")
+def analyze(
+    raw: str = typer.Option("results/raw", help="Raw results root"),
+    out: str = typer.Option("results/processed", help="Output directory"),
+) -> None:
+    """Raw run directories -> results/processed/*.csv and analysis_manifest.json (§6.2)."""
+    from rmqbench.metrics.aggregate import analyze as run_analyze
+
+    m = run_analyze(raw, out)
+    typer.echo(f"analyzed {m['n_runs']} runs -> {out}")
+    for name, n in m["tables"].items():
+        typer.echo(f"  {name:22s} {n} rows")
+    for exp, e in m["experiments"].items():
+        line = f"  {exp}: runs={e['runs']} ok={e['ok']} valid={e['valid']}"
+        if e["git_commit_mixture"]:
+            line += f"  WARNING git_commit mixture {e['git_commits']}"
+        if e["docker_vm_drift"]:
+            line += f"  WARNING docker VM drift {e['docker_vm']}"
+        typer.echo(line)
+    for r in m["invalid_runs"]:
+        typer.secho(f"  invalid: {r['run_id']} ({r['reason']})", fg=typer.colors.YELLOW)
+    for r in m["failed_runs"]:
+        typer.secho(f"  failed: {r['run_id']} ({r['status']})", fg=typer.colors.RED)
 
 
 @app.command()
-def figures() -> None:
-    """Generate publication figures from processed results."""
-    typer.echo("Generating figures...")
+def figures(
+    only: str = typer.Option(None, "--only", help="Figure id"),
+    experiments: str = typer.Option(None, "--experiments",
+                                    help="Comma-separated experiments to draw from (prototype/override)"),
+    processed: str = typer.Option("results/processed", help="Processed tables directory"),
+    out: str = typer.Option("results/figures", help="Output directory"),
+) -> None:
+    """Processed tables -> results/figures/* (§6.4)."""
+    from rmqbench.plots.registry import render_figures
+
+    exps = [e.strip() for e in experiments.split(",")] if experiments else None
+    for row in render_figures(only=only, experiments=exps, processed=processed, out=out):
+        typer.echo(f"  {row['figure']}: {row['status']}")
 
 
 @app.command()

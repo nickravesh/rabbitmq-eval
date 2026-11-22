@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import itertools
+import re
 from typing import Any
 from pydantic import BaseModel
 
@@ -37,6 +38,27 @@ def _set_nested_val(cfg_dict: dict[str, Any], key_path: str, val: Any) -> None:
     for p in parts[:-1]:
         curr = curr.setdefault(p, {})
     curr[parts[-1]] = val
+
+
+UNSCALED_PREFIXES = ("smoke", "calibrate", "crosscheck")
+_PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w.]*)\}")
+
+
+def _fmt(v: Any) -> str:
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def render_label(template: str, cfg_dict: dict[str, Any], variant_name: str = "") -> str:
+    """Substitute {dotted.path} placeholders with resolved config values (§4.1 ``label``)."""
+    def sub(m: re.Match[str]) -> str:
+        key = m.group(1)
+        if key == "variant.name":
+            return variant_name
+        val = _get_nested_val(cfg_dict, key)
+        return m.group(0) if val is None else _fmt(val)
+    return _PLACEHOLDER.sub(sub, template)
 
 
 def expand_grid(spec: Any, rate_scale: float = 1.0) -> list[Any]:
@@ -88,8 +110,12 @@ def expand_grid(spec: Any, rate_scale: float = 1.0) -> list[Any]:
                 if excluded:
                     continue
 
-            # Apply rate scale
-            if "workload" in cfg_dict and "rate_total" in cfg_dict["workload"]:
+            # Apply rate scale (§9 #18); smoke, calibration and cross-check specs are never scaled (§7.2, §7.3, §7.5)
+            if (
+                "workload" in cfg_dict
+                and "rate_total" in cfg_dict["workload"]
+                and not str(getattr(spec, "name", "")).startswith(UNSCALED_PREFIXES)
+            ):
                 orig_rate = float(cfg_dict["workload"]["rate_total"])
                 cfg_dict["workload"]["rate_total"] = orig_rate * rate_scale
 
@@ -102,25 +128,14 @@ def expand_grid(spec: Any, rate_scale: float = 1.0) -> list[Any]:
             sig = hashlib.sha256(combo_str.encode("utf-8")).hexdigest()[:8]
             cfg_dict["config_id"] = f"c{combo_idx+1:02d}_{sig}"
 
-            # Label generation
+            # Label generation: every {dotted.path} of the resolved config, plus {variant.name}
             if spec.label:
-                label_str = spec.label
-                for placeholder in [
-                    "queue.type",
-                    "workload.rate_total",
-                    "fault.name",
-                    "variant.name",
-                ]:
-                    val = _get_nested_val(cfg_dict, placeholder)
-                    if placeholder == "variant.name" and variant_name:
-                        val = variant_name
-                    if val is not None:
-                        label_str = label_str.replace(f"{{{placeholder}}}", str(val))
-                cfg_dict["label"] = label_str
+                cfg_dict["label"] = render_label(spec.label, cfg_dict, variant_name)
             else:
                 q_type = cfg_dict.get("queue", {}).get("type", "classic")
                 r_tot = int(cfg_dict.get("workload", {}).get("rate_total", 0))
                 cfg_dict["label"] = f"{q_type}-{r_tot}"
+            cfg_dict["variant_name"] = variant_name
 
             configs.append(RunConfig.model_validate(cfg_dict))
             combo_idx += 1

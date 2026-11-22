@@ -212,9 +212,8 @@ def validate_spec(spec: ExperimentSpec, env: Any = None) -> list[str]:
             )
         if spec.phases.pre_fault_s is None or spec.phases.post_fault_s is None:
             errors.append("phases with fault requires pre_fault_s and post_fault_s")
-    else:
-        if spec.phases.duration_s is None:
-            errors.append("duration_s required when no fault is present")
+    elif spec.tool == "harness" and spec.phases.duration_s is None:
+        errors.append("duration_s required when no fault is present")
 
     # 3. Topology: single forbids multi-node targets like rabbit2 or rabbit3
     if spec.topology == "single" and spec.fault:
@@ -235,18 +234,23 @@ def validate_spec(spec: ExperimentSpec, env: Any = None) -> list[str]:
         if spec.queue.type == "quorum" and not spec.workload.persistent:
             errors.append("perftest with quorum queue requires persistent: true")
 
-    # 6. rate_total >= producers
-    if spec.workload.rate_total < spec.workload.producers:
+    # 6. rate_total >= producers (PerfTest specs ignore rate_total: §4.1)
+    if spec.tool == "harness" and spec.workload.rate_total < spec.workload.producers:
         errors.append(
             f"rate_total ({spec.workload.rate_total}) must be >= producers ({spec.workload.producers})"
         )
 
-    # 7. Calibration cap check (if env provides calibration info)
-    if env is not None and hasattr(env, "calibration_cap") and env.calibration_cap:
-        if not spec.workload.allow_client_limited and spec.workload.rate_total > env.calibration_cap:
-            errors.append(
-                f"rate_total ({spec.workload.rate_total}) exceeds calibration cap ({env.calibration_cap})"
-            )
+    # 7. Calibration cap (§7.5 step 3), checked on every expanded configuration
+    if spec.tool == "harness" and not str(spec.name).startswith(("smoke", "calibrate", "crosscheck")):
+        from rmqbench.grid import expand_grid
+
+        calib = load_calibration()
+        if calib is not None:
+            rate_scale = float(getattr(env, "rate_scale", 1.0)) if env is not None else 1.0
+            for cfg in expand_grid(spec, rate_scale=rate_scale):
+                err = cap_violation(cfg, calib)
+                if err:
+                    errors.append(err)
 
     return errors
 
@@ -257,3 +261,49 @@ def load_spec(path: Path | str) -> ExperimentSpec:
     with p.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
     return ExperimentSpec.model_validate(data)
+
+
+CALIBRATION_PATH = Path("results/calibration.json")
+CAP_FRACTION = 0.7
+
+
+def load_calibration(path: Path | str | None = None) -> dict[str, Any] | None:
+    """results/calibration.json written by `rmqbench calibrate` (§7.5), or None if absent."""
+    import json
+
+    p = Path(path) if path is not None else CALIBRATION_PATH
+    if not p.exists():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def peak_profile_rate(cfg: RunConfig) -> float:
+    """Highest offered rate (msg/s, all producers) of a config's rate profile (after RATE_SCALE)."""
+    wl = cfg.workload
+    if wl.pattern == "burst":
+        factor = wl.burst.factor if wl.burst is not None else (wl.burst_factor or 1.0)
+        return wl.rate_total * factor
+    if wl.pattern == "ramp" and wl.ramp is not None:
+        return max(wl.ramp.from_rate, wl.ramp.to_rate)
+    return wl.rate_total
+
+
+def cap_total(cfg: RunConfig, calib: dict[str, Any]) -> float | None:
+    """cap_total = 0.7 x max_clean_rate_per_producer x producers (§7.5 step 3)."""
+    m = calib.get("max_clean_rate_per_producer")
+    if not m:
+        return None
+    return CAP_FRACTION * float(m) * cfg.workload.producers
+
+
+def cap_violation(cfg: RunConfig, calib: dict[str, Any]) -> str | None:
+    """Error text if the config's peak rate exceeds cap_total and allow_client_limited is false."""
+    if cfg.tool != "harness":
+        return None
+    cap = cap_total(cfg, calib)
+    peak = peak_profile_rate(cfg)
+    if cap is None or peak <= cap or cfg.workload.allow_client_limited:
+        return None
+    return (f"config {cfg.config_id} ({cfg.label}): peak rate {peak:g} msg/s exceeds calibration cap "
+            f"{cap:g} (0.7 x {calib.get('max_clean_rate_per_producer')} x {cfg.workload.producers} producers); "
+            f"set workload.allow_client_limited: true to run it flagged")

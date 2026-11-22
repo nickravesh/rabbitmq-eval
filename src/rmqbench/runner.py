@@ -13,7 +13,7 @@ from typing import Any, Sequence
 from rmqbench.env import RuntimeEnv, load_runtime_env
 from rmqbench.orchestrator import RunOrchestrator
 from rmqbench.plan import RunItem, build_plan, pending_items, write_plan
-from rmqbench.spec import load_spec
+from rmqbench.spec import load_spec, validate_spec
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,11 @@ def run_batch(
         spec = load_spec(spec_path)
         spec_bytes = spec_path.read_bytes() if spec_path.exists() else b""
         spec_sha256 = hashlib.sha256(spec_bytes).hexdigest()
+
+        # Refuse invalid specs, including configs above the calibration cap (§7.5 step 3)
+        errs = validate_spec(spec, runtime_env)
+        if errs:
+            raise ValueError(f"spec {spec_path} is invalid:\n  - " + "\n  - ".join(errs))
 
         # Build plan
         plan = build_plan(spec, env=runtime_env, reps=reps)

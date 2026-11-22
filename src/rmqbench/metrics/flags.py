@@ -141,6 +141,8 @@ def run_flags(run: RunData, acc: dict[str, Any] | None = None) -> list[str]:
         flags.append("env_mismatch")
     if cfg.get("tool", "harness") == "harness" and sampler_gaps(run):
         flags.append("sampler_gaps")
+    if above_calibration_cap(run):
+        flags.append("above_calibration_cap")
     if (cfg.get("queue") or {}).get("type") == "quorum" and acc.get("max_count", 0) >= REDELIVERY_RISK_COUNT:
         flags.append("redelivery_limit_risk")
     return flags
@@ -152,3 +154,16 @@ def node_alarm_seen(run: RunData, column: str = "disk_free_alarm") -> bool:
     if n.empty or column not in n:
         return False
     return bool(truthy(n[column]).any())
+
+
+def above_calibration_cap(run: RunData) -> bool:
+    """Run allowed above the §7.5 cap via allow_client_limited: flagged and drawn hollow."""
+    cfg = config_of(run)
+    wl = cfg.get("workload") or {}
+    m = (run.meta.get("calibration") or {}).get("max_clean_rate_per_producer")
+    if cfg.get("tool", "harness") != "harness" or not m or not wl.get("allow_client_limited"):
+        return False
+    from rmqbench.spec import RunConfig, cap_total, peak_profile_rate
+
+    rc = RunConfig.model_validate(cfg)
+    return peak_profile_rate(rc) > (cap_total(rc, {"max_clean_rate_per_producer": m}) or float("inf"))

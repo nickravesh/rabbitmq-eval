@@ -1,31 +1,29 @@
-id: rmqeval-crosscheck, time: 1.000s, sent: 1998 msg/s, confirmed: 1998 msg/s, received: 1990 msg/s, min/median/75th/95th/99th latency: 310/535/710/1240/2310 us
-id: rmqeval-crosscheck, time: 2.000s, sent: 2002 msg/s, confirmed: 2002 msg/s, received: 2001 msg/s, min/median/75th/95th/99th latency: 312/538/715/1245/2320 us
-id: rmqeval-crosscheck, time: 3.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 308/532/708/1235/2300 us
-id: rmqeval-crosscheck, time: 4.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 315/540/720/1250/2330 us
-id: rmqeval-crosscheck, time: 5.000s, sent: 1999 msg/s, confirmed: 1999 msg/s, received: 2001 msg/s, min/median/75th/95th/99th latency: 311/536/712/1242/2315 us
-id: rmqeval-crosscheck, time: 6.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 1999 msg/s, min/median/75th/95th/99th latency: 314/539/718/1248/2325 us
-id: rmqeval-crosscheck, time: 7.000s, sent: 2003 msg/s, confirmed: 2003 msg/s, received: 2002 msg/s, min/median/75th/95th/99th latency: 309/534/711/1238/2305 us
-id: rmqeval-crosscheck, time: 8.000s, sent: 1997 msg/s, confirmed: 1997 msg/s, received: 1998 msg/s, min/median/75th/95th/99th latency: 313/537/716/1246/2322 us
-id: rmqeval-crosscheck, time: 9.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 310/535/714/1241/2312 us
-id: rmqeval-crosscheck, time: 10.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 316/542/722/1255/2335 us
-id: rmqeval-crosscheck, time: 11.000s, sent: 1998 msg/s, confirmed: 1998 msg/s, received: 1999 msg/s, min/median/75th/95th/99th latency: 312/538/715/1244/2318 us
-id: rmqeval-crosscheck, time: 12.000s, sent: 2002 msg/s, confirmed: 2002 msg/s, received: 2001 msg/s, min/median/75th/95th/99th latency: 307/531/706/1232/2295 us
-id: rmqeval-crosscheck, time: 13.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 315/541/721/1252/2332 us
-id: rmqeval-crosscheck, time: 14.000s, sent: 1999 msg/s, confirmed: 1999 msg/s, received: 1998 msg/s, min/median/75th/95th/99th latency: 311/536/713/1243/2316 us
-id: rmqeval-crosscheck, time: 15.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2002 msg/s, min/median/75th/95th/99th latency: 314/539/719/1249/2328 us
-id: rmqeval-crosscheck, time: 16.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 308/533/709/1236/2302 us
-id: rmqeval-crosscheck, time: 17.000s, sent: 1997 msg/s, confirmed: 1997 msg/s, received: 1996 msg/s, min/median/75th/95th/99th latency: 313/537/717/1247/2324 us
-id: rmqeval-crosscheck, time: 18.000s, sent: 2003 msg/s, confirmed: 2003 msg/s, received: 2003 msg/s, min/median/75th/95th/99th latency: 310/535/712/1239/2308 us
-id: rmqeval-crosscheck, time: 19.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 317/543/725/1258/2340 us
-id: rmqeval-crosscheck, time: 20.000s, sent: 1999 msg/s, confirmed: 1999 msg/s, received: 1999 msg/s, min/median/75th/95th/99th latency: 312/538/716/1245/2320 us
-id: rmqeval-crosscheck, time: 21.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2001 msg/s, min/median/75th/95th/99th latency: 309/534/710/1237/2304 us
-id: rmqeval-crosscheck, time: 22.000s, sent: 2002 msg/s, confirmed: 2002 msg/s, received: 2002 msg/s, min/median/75th/95th/99th latency: 315/540/720/1251/2330 us
-id: rmqeval-crosscheck, time: 23.000s, sent: 1998 msg/s, confirmed: 1998 msg/s, received: 1997 msg/s, min/median/75th/95th/99th latency: 311/536/714/1242/2314 us
-id: rmqeval-crosscheck, time: 24.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 314/539/718/1248/2326 us
-id: rmqeval-crosscheck, time: 25.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2001 msg/s, min/median/75th/95th/99th latency: 308/532/707/1234/2298 us
-id: rmqeval-crosscheck, time: 26.000s, sent: 1999 msg/s, confirmed: 1999 msg/s, received: 1999 msg/s, min/median/75th/95th/99th latency: 313/537/715/1246/2321 us
-id: rmqeval-crosscheck, time: 27.000s, sent: 2002 msg/s, confirmed: 2002 msg/s, received: 2002 msg/s, min/median/75th/95th/99th latency: 310/535/711/1240/2310 us
-id: rmqeval-crosscheck, time: 28.000s, sent: 1997 msg/s, confirmed: 1997 msg/s, received: 1998 msg/s, min/median/75th/95th/99th latency: 316/541/723/1254/2336 us
-id: rmqeval-crosscheck, time: 29.000s, sent: 2001 msg/s, confirmed: 2001 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 311/536/713/1243/2317 us
-id: rmqeval-crosscheck, time: 30.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 312/538/716/1245/2320 us
-id: rmqeval-crosscheck, total: 30.000s, sent: 2000 msg/s, confirmed: 2000 msg/s, received: 2000 msg/s, min/median/75th/95th/99th latency: 307/536/715/1245/2320 us
+id: rmqeval-capture, starting consumer #0
+id: rmqeval-capture, starting consumer #0, channel #0
+id: rmqeval-capture, starting producer #0
+id: rmqeval-capture, starting producer #0, channel #0
+id: rmqeval-capture, time 1.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 113/7519/9926/11404/12515/15255 µs, confirm latency: 178/5672/8598/12464/14745/15369 µs
+id: rmqeval-capture, time 2.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 100/126/137/169/206/1848 µs, confirm latency: 165/205/221/313/391/2614 µs
+id: rmqeval-capture, time 3.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 97/126/138/168/248/1173 µs, confirm latency: 168/206/224/304/353/2249 µs
+id: rmqeval-capture, time 4.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 115/154/163/181/315/3252 µs, confirm latency: 196/292/303/325/373/2488 µs
+id: rmqeval-capture, time 5.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 97/158/179/19698/32377/34870 µs, confirm latency: 181/300/336/15210/29954/36093 µs
+id: rmqeval-capture, time 6.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 96/150/159/174/203/2770 µs, confirm latency: 173/290/299/315/332/1471 µs
+id: rmqeval-capture, time 7.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 98/145/153/168/183/456 µs, confirm latency: 178/283/292/310/326/642 µs
+id: rmqeval-capture, time 8.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 99/137/148/165/185/2554 µs, confirm latency: 171/235/253/295/356/3218 µs
+id: rmqeval-capture, time 9.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 111/146/155/171/198/2142 µs, confirm latency: 222/284/295/314/343/2992 µs
+id: rmqeval-capture, time 10.000 s, sent: 2000 msg/s, confirmed: 1999 msg/s, nacked: 0 msg/s, received: 1999 msg/s, min/median/75th/95th/99th/max consumer latency: 93/134/145/164/198/924 µs, confirm latency: 172/225/241/270/327/2900 µs
+id: rmqeval-capture, time 11.000 s, sent: 2002 msg/s, confirmed: 2003 msg/s, nacked: 0 msg/s, received: 2003 msg/s, min/median/75th/95th/99th/max consumer latency: 99/128/144/7256/26325/33032 µs, confirm latency: 169/213/232/2386/22373/34953 µs
+id: rmqeval-capture, time 12.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 111/141/149/169/210/1661 µs, confirm latency: 191/238/257/292/324/776 µs
+id: rmqeval-capture, time 13.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 101/145/154/172/255/2687 µs, confirm latency: 176/285/296/317/462/1790 µs
+id: rmqeval-capture, time 14.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 95/140/151/170/185/320 µs, confirm latency: 165/280/291/309/332/1393 µs
+id: rmqeval-capture, time 15.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 92/149/157/175/199/1821 µs, confirm latency: 183/290/299/319/365/1989 µs
+id: rmqeval-capture, time 16.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 120/159/185/25281/39627/44812 µs, confirm latency: 246/302/343/25687/40564/45433 µs
+id: rmqeval-capture, time 17.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 96/136/146/168/187/1453 µs, confirm latency: 175/229/244/285/321/1548 µs
+id: rmqeval-capture, time 18.000 s, sent: 2000 msg/s, confirmed: 2000 msg/s, nacked: 0 msg/s, received: 2000 msg/s, min/median/75th/95th/99th/max consumer latency: 113/140/148/165/184/1743 µs, confirm latency: 200/239/253/296/335/1801 µs
+id: rmqeval-capture, time 19.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 92/147/156/169/184/489 µs, confirm latency: 168/284/294/309/325/646 µs
+id: rmqeval-capture, time 20.000 s, sent: 2002 msg/s, confirmed: 2002 msg/s, nacked: 0 msg/s, received: 2002 msg/s, min/median/75th/95th/99th/max consumer latency: 89/144/153/167/183/855 µs, confirm latency: 168/283/293/310/330/967 µs
+test stopped (Reached time limit)
+id: rmqeval-capture, sending rate avg: 2087 msg/s
+id: rmqeval-capture, receiving rate avg: 2087 msg/s
+id: rmqeval-capture, consumer latency min/median/75th/95th/99th/max 98/144/156/2487/11535/33549 µs
+id: rmqeval-capture, confirm latency min/median/75th/95th/99th/max 172/277/294/753/19760/42016 µs
