@@ -1,0 +1,13 @@
+name: crosscheck_harness_single
+description: "§7.3 CC1/CC2, harness side: 1P/1C, rate_total 2000, 1 KB, persistent, confirms with a 500-message window (PerfTest -c 500), prefetch 100 manual ack, 60 s window; classic and quorum"
+tool: harness
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload: { producers: 1, consumers: 1, rate_total: 2000, size_bytes: 1024, pattern: steady, confirms: true, persistent: true, max_inflight: 500, prefetch: 100, ack: manual }
+phases: { warmup_s: 15, duration_s: 60, drain_timeout_s: 60 }
+grid: { "queue.type": [classic, quorum] }
+label: "harness-{queue.type}-2000"

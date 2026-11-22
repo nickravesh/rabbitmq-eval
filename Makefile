@@ -13,7 +13,7 @@ BENCH   = docker exec -e RMQ_GIT_COMMIT=$(GIT_COMMIT) -e RMQ_GIT_DIRTY=$(GIT_DIR
 HOSTINFO = bash scripts/host_info.sh results/host_info.json
 EXP    ?=
 
-.PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe
+.PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate crosscheck run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe
 
 init:
 	cp -n .env.example .env || true
@@ -73,6 +73,12 @@ calibrate:
 run:
 	$(HOSTINFO)
 	$(BENCH) rmqbench run $(EXP)
+
+crosscheck:
+	$(HOSTINFO)
+	$(BENCH) rmqbench run experiments/crosscheck_perftest_single.yaml experiments/crosscheck_harness_single.yaml experiments/crosscheck_ceiling_perftest_single.yaml
+	$(BENCH) rmqbench analyze
+	$(BENCH) rmqbench crosscheck
 
 analyze:
 	$(BENCH) rmqbench analyze

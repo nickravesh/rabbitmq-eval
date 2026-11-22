@@ -187,6 +187,26 @@ def analyze(
 
 
 @app.command()
+def crosscheck(
+    processed: str = typer.Option("results/processed", help="Processed tables directory"),
+    out: str = typer.Option("docs/evidence/crosscheck.md", help="Markdown report"),
+) -> None:
+    """§7.3 PerfTest cross-check (CC1/CC2) from analysed runs -> docs/evidence/crosscheck.md."""
+    from pathlib import Path
+
+    from rmqbench.crosscheck import run_crosscheck
+
+    res = run_crosscheck(Path(processed), Path(out))
+    for c in res["cases"]:
+        typer.secho(f"  {c['case']} {c['queue_type']}: harness {c['harness_consumed_mean']} vs PerfTest "
+                    f"{c['perftest_recv_rate']} msg/s; p50 {c['harness_p50_ms']} vs {c['perftest_p50_ms']} ms -> "
+                    f"{'PASS' if c['pass'] else 'FAIL'}", fg=typer.colors.GREEN if c["pass"] else typer.colors.RED)
+    typer.echo(f"harness ceiling ratio: {res['ceiling'].get('ratio')}")
+    if not res["pass"]:
+        raise typer.Exit(code=1)
+
+
+@app.command()
 def figures(
     only: str = typer.Option(None, "--only", help="Figure id"),
     experiments: str = typer.Option(None, "--experiments",

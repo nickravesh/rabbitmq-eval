@@ -1,0 +1,165 @@
+{
+  "max_clean_rate_per_producer": 8000.0,
+  "per_step": {
+    "1000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        1000.0,
+        999.9,
+        1000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "2000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        2000.0,
+        2000.0,
+        2000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "3000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        2999.9,
+        2999.9,
+        3000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "4000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        4000.1,
+        4000.2,
+        4000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "6000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        6000.4,
+        6000.1,
+        6000.0
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "8000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 0,
+      "flags": [
+        [],
+        [],
+        []
+      ],
+      "consumed_mean": [
+        8000.0,
+        7999.8,
+        8000.2
+      ],
+      "reasons": [],
+      "clean": true
+    },
+    "10000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 3,
+      "flags": [
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ]
+      ],
+      "consumed_mean": [
+        10000.0,
+        10000.2,
+        10000.0
+      ],
+      "reasons": [
+        "rep1: ['client_limited'] {'producer0': 'mean cpu_pct 87.7 >= 85.0'} bench_cpu_frac=0.0",
+        "rep2: ['client_limited'] {'producer0': 'mean cpu_pct 87.5 >= 85.0'} bench_cpu_frac=0.0",
+        "rep3: ['client_limited'] {'producer0': 'mean cpu_pct 88.1 >= 85.0'} bench_cpu_frac=0.0"
+      ],
+      "clean": false
+    },
+    "12000": {
+      "reps": 3,
+      "ok": 3,
+      "flagged": 3,
+      "flags": [
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ],
+        [
+          "client_limited"
+        ]
+      ],
+      "consumed_mean": [
+        12000.0,
+        11914.2,
+        11996.5
+      ],
+      "reasons": [
+        "rep1: ['client_limited'] {'producer0': 'mean cpu_pct 98.6 >= 85.0'} bench_cpu_frac=0.0",
+        "rep2: ['client_limited'] {'producer0': 'mean cpu_pct 98.8 >= 85.0'} bench_cpu_frac=0.0",
+        "rep3: ['client_limited'] {'producer0': 'mean cpu_pct 99.0 >= 85.0'} bench_cpu_frac=0.0"
+      ],
+      "clean": false
+    }
+  },
+  "bench_cpus": 3.0,
+  "git_commit": "422e29e9294194d78c5d2a9ba021ad43751264f9",
+  "created_utc": "2026-11-22T22:08:38Z",
+  "spec": "experiments/calibrate_single.yaml"
+}

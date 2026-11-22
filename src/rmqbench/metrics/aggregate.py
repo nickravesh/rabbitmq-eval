@@ -261,6 +261,10 @@ def aggregate_configs(runs: pd.DataFrame, majority: float = 0.5) -> pd.DataFrame
         for c in metrics:
             med, lo, hi = _agg(valid[c])
             row[f"{c}_median"], row[f"{c}_min"], row[f"{c}_max"] = med, lo, hi
+        if "flags" in g.columns:
+            hollow_flags = ("client_limited", "bench_cpu_saturated", "above_calibration_cap")
+            row["n_hollow"] = int(sum(any(f in str(fl).split(";") for f in hollow_flags)
+                                      for fl in valid["flags"].fillna("")))
         if "sustainable" in g.columns:
             reps = [bool(x) for x in valid["sustainable"].tolist() if x is not None and not pd.isna(x)]
             row["sustainable_config"] = (sum(reps) / len(reps) > majority) if reps else None

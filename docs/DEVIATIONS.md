@@ -29,3 +29,12 @@
 - **Plan Section**: §2.6 `collect/sampler.py`, D23 (1 Hz).
 - **Departure**: `docker stats` is read via one streaming reader per container (`stats(stream=True)`, ≈1 Hz) instead of a blocking call inside the 1 Hz loop; queue/node samples are taken on a drift-free 1-s grid. The `bench` container is sampled too (needed for `bench_cpu_saturated`).
 - **Rationale**: the blocking call took ~1–2 s per container, so the old sampler ran at ~0.4 Hz (2–3 s gaps), violating D23.
+
+## DEV-007: PerfTest output source and fixture
+- **Plan Section**: §2.6 `perftest.py`, §7.1 PT1, §9 #20.
+- **Departure**: The previously committed `tests/fixtures/perftest_2.26.0_sample.txt` was not a real capture (its line format — `time: 1.000s … latency: … us` — does not exist in 2.26.0). It was replaced on 2026-11-22 by a real 20-s capture of the pinned image plus the `-o/--output-file` CSV of the same run (`perftest_2.26.0_sample.csv`). The runner uses `-o` (preferred by the plan) and copies the file out of the PerfTest container with `get_archive`; the console parser is the fallback. Columns that 2.26.0 prints beyond §6.1 (max latency, confirm rate/latency) are kept as extra columns; none of the §6.1 columns is missing.
+- **Note**: PerfTest's own summary line (`receiving rate avg: 2087 msg/s` in the capture) differs from the mean of its per-second rows (≈ 2001 msg/s). §5.1's definition (mean of per-second `received` for seconds ≥ 15) is used; PT1 checks both parsers against the real values.
+
+## DEV-008: Calibration — "highest clean step" read as the highest step with all lower steps clean
+- **Plan Section**: §7.5 step 2.
+- **Departure**: `max_clean_rate_per_producer` is the highest rate step such that it and every lower step have no rep with `client_limited` or `bench_cpu_saturated` (and no failed rep). A literal "highest step at which no rep is flagged" could skip over a flagged step because of noise. Per-step details are in `results/calibration.json`.

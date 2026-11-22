@@ -1,0 +1,13 @@
+name: crosscheck_ceiling_perftest_single
+description: "§7.3 informational harness ceiling ratio, PerfTest side: 1P/1C unthrottled on the calibration queue (classic, transient, 1 KB, confirms -c 2000, prefetch 100)"
+tool: perftest
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload: { producers: 1, consumers: 1, rate_total: 1, size_bytes: 1024, confirms: true, persistent: false, prefetch: 100, ack: manual }
+phases: { warmup_s: 15, drain_timeout_s: 60 }
+perftest: { producers: 1, consumers: 1, confirm_pending: 2000, prefetch: 100, ack: manual, time_s: 60, extra_args: [] }
+label: "perftest-ceiling-classic-transient"

@@ -1,0 +1,14 @@
+name: crosscheck_perftest_single
+description: "§7.3 CC1/CC2, PerfTest side: 1P/1C, 1 KB, persistent, confirms (-c 500), prefetch 100 manual ack, -r 2000, 60 s; classic and quorum"
+tool: perftest
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload: { producers: 1, consumers: 1, rate_total: 2000, size_bytes: 1024, confirms: true, persistent: true, prefetch: 100, ack: manual }
+phases: { warmup_s: 15, drain_timeout_s: 60 }
+perftest: { producers: 1, consumers: 1, confirm_pending: 500, prefetch: 100, ack: manual, time_s: 60, extra_args: ["-r", "2000"] }
+grid: { "queue.type": [classic, quorum] }
+label: "perftest-{queue.type}-2000"
