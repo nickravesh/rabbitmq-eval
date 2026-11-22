@@ -289,6 +289,7 @@ class SyntheticRunBuilder:
         rate_total: float = 1000.0,
         warmup_s: float = 15.0,
         duration_s: float = 60.0,
+        drain_timeout_s: float = 30.0,
         producers: int = 1,
         consumers: int = 1,
         confirms: bool = True,
@@ -299,6 +300,8 @@ class SyntheticRunBuilder:
         self.meta["spec"]["workload"]["rate_total"] = rate_total
         self.meta["spec"]["workload"]["warmup_s"] = warmup_s
         self.meta["spec"]["workload"]["duration_s"] = duration_s
+        self.meta["spec"]["phases"]["duration_s"] = duration_s
+        self.meta["spec"]["phases"]["drain_timeout_s"] = drain_timeout_s
         self.meta["spec"]["workload"]["producers"] = producers
         self.meta["spec"]["workload"]["consumers"] = consumers
         self.meta["spec"]["workload"]["confirms"] = confirms
@@ -379,6 +382,33 @@ class SyntheticRunBuilder:
             "messages_ready": float(messages_ready),
             "messages_unacked": float(messages_unacked),
             "consumers": float(consumers),
+        })
+        return self
+
+    def add_node_sample(
+        self,
+        t_ns: int,
+        node: str = "rabbit1",
+        ok: bool = True,
+        running: bool = True,
+        mem_used_bytes: int = 100_000_000,
+        mem_limit_bytes: int = 1_000_000_000,
+        mem_alarm: bool = False,
+        disk_free_alarm: bool = False,
+        fd_used: int = 50,
+        fd_total: int = 1024,
+    ) -> SyntheticRunBuilder:
+        self.node_rows.append({
+            "t_ns": np.int64(t_ns),
+            "node": node,
+            "ok": bool(ok),
+            "running": bool(running),
+            "mem_used_bytes": np.int64(mem_used_bytes),
+            "mem_limit_bytes": np.int64(mem_limit_bytes),
+            "mem_alarm": bool(mem_alarm),
+            "disk_free_alarm": bool(disk_free_alarm),
+            "fd_used": np.int64(fd_used),
+            "fd_total": np.int64(fd_total),
         })
         return self
 
