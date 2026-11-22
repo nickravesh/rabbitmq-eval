@@ -1,0 +1,6 @@
+services:
+  toxiproxy:
+    image: "${TOXIPROXY_IMAGE}"
+    container_name: toxiproxy
+    cpus: "0.5"
+    mem_limit: 256m

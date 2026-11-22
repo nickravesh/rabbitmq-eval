@@ -1,0 +1,91 @@
+SHELL := /bin/bash
+include docker/versions.env
+export
+
+BASE    = docker compose --project-directory . -p rmqeval --env-file docker/versions.env --env-file .env
+SINGLE  = $(BASE) -f compose/base.yaml -f compose/single.yaml
+CLUSTER = $(BASE) -f compose/base.yaml -f compose/cluster.yaml
+BENCH   = docker exec bench
+EXP    ?=
+
+init:
+	cp -n .env.example .env || true
+
+doctor:
+	bash scripts/doctor_host.sh
+
+verify-images:
+	@mkdir -p docs/evidence
+	bash -c 'for i in $(RABBITMQ_IMAGE) $(PERFTEST_IMAGE) $(TOXIPROXY_IMAGE) $(PROMETHEUS_IMAGE) $(GRAFANA_IMAGE) $(MARP_IMAGE) $(PYTHON_IMAGE); do docker pull $$i || exit 1; docker image inspect --format "$$i {{index .RepoDigests 0}}" $$i; done' | tee docs/evidence/images.txt
+
+lock:
+	docker run --rm -v "$$PWD":/w -w /w $(PYTHON_IMAGE) sh -c "pip install -q uv==$(UV_VERSION) && uv lock"
+
+build:
+	RMQ_TOPOLOGY=single $(SINGLE) build bench
+
+up-single:
+	RMQ_TOPOLOGY=single $(SINGLE) up -d --build --remove-orphans --wait
+
+up-cluster:
+	RMQ_TOPOLOGY=cluster3 $(CLUSTER) up -d --build --remove-orphans --wait
+
+up-single-net:
+	RMQ_TOPOLOGY=single $(SINGLE) -f compose/toxiproxy.yaml up -d --build --remove-orphans --wait
+
+up-demo:
+	RMQ_TOPOLOGY=cluster3 $(CLUSTER) -f compose/monitoring.yaml up -d --build --remove-orphans --wait
+
+down:
+	RMQ_TOPOLOGY=cluster3 $(CLUSTER) -f compose/toxiproxy.yaml -f compose/monitoring.yaml down --remove-orphans
+
+wipe:
+	docker volume rm -f rmqeval_rabbit1_data rmqeval_rabbit2_data rmqeval_rabbit3_data 2>/dev/null || true
+
+shell:
+	docker exec -it bench bash
+
+test:
+	$(BENCH) pytest -q
+
+smoke:
+	$(BENCH) rmqbench run experiments/smoke_single.yaml && $(BENCH) pytest -q -m integration tests/integration/test_smoke_single.py
+
+smoke-cluster:
+	$(BENCH) rmqbench run experiments/smoke_cluster3.yaml && $(BENCH) pytest -q -m integration tests/integration/test_smoke_cluster.py
+
+check-clock:
+	bash scripts/check_clock.sh
+
+calibrate:
+	$(BENCH) rmqbench calibrate
+
+run:
+	$(BENCH) rmqbench run $(EXP)
+
+analyze:
+	$(BENCH) rmqbench analyze
+
+figures:
+	$(BENCH) rmqbench figures
+
+slides:
+	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md -o slides/deck.pdf --allow-local-files
+
+demo:
+	docker exec -it bench rmqbench demo experiments/demo_failover_cluster3.yaml
+
+demo-replay:
+	docker exec -it bench rmqbench demo-replay results/demo/latest
+
+all-experiments:
+	bash scripts/overnight.sh
+
+archive-raw:
+	bash scripts/archive_raw.sh
+
+reproduce-quick:
+	$(MAKE) init build up-single smoke up-cluster smoke-cluster analyze figures
+
+reproduce:
+	$(MAKE) reproduce-quick calibrate all-experiments analyze figures slides

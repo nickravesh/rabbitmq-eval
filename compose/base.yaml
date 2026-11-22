@@ -1,0 +1,37 @@
+name: rmqeval
+
+services:
+  bench:
+    image: rmqeval-bench:local
+    build:
+      context: .
+      dockerfile: docker/bench.Dockerfile
+      args:
+        PYTHON_IMAGE: "${PYTHON_IMAGE}"
+        UV_VERSION: "${UV_VERSION}"
+    container_name: bench
+    init: true
+    working_dir: /app
+    command: ["sleep", "infinity"]
+    cpus: "${BENCH_CPUS:-3}"
+    mem_limit: "${BENCH_MEM:-3g}"
+    environment:
+      RMQ_TOPOLOGY: "${RMQ_TOPOLOGY}"
+      RMQ_NETWORK: rmqeval_default
+      BROKER_CPUS: "${BROKER_CPUS:-1.5}"
+      BROKER_MEM: "${BROKER_MEM:-2g}"
+      BENCH_CPUS: "${BENCH_CPUS:-3}"
+      RATE_SCALE: "${RATE_SCALE:-1.0}"
+      RABBITMQ_IMAGE: "${RABBITMQ_IMAGE}"
+      PERFTEST_IMAGE: "${PERFTEST_IMAGE}"
+      TOXIPROXY_IMAGE: "${TOXIPROXY_IMAGE}"
+      PYTHON_IMAGE: "${PYTHON_IMAGE}"
+    volumes:
+      - ./src:/app/src
+      - ./tests:/app/tests
+      - ./experiments:/app/experiments:ro
+      - ./results:/app/results
+      - ./scripts:/app/scripts
+      - ./docs:/app/docs
+      - ./pyproject.toml:/app/pyproject.toml:ro
+      - /var/run/docker.sock:/var/run/docker.sock

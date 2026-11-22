@@ -1,0 +1,60 @@
+x-rabbit: &rabbit
+  image: "${RABBITMQ_IMAGE}"
+  restart: "no"
+  cpus: "${BROKER_CPUS:-1.5}"
+  mem_limit: "${BROKER_MEM:-2g}"
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
+  environment:
+    RABBITMQ_ERLANG_COOKIE: rmqeval-cookie
+    RABBITMQ_DEFAULT_USER: bench
+    RABBITMQ_DEFAULT_PASS: bench
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+    interval: 5s
+    timeout: 10s
+    retries: 24
+    start_period: 20s
+
+services:
+  rabbit1:
+    <<: *rabbit
+    container_name: rabbit1
+    hostname: rabbit1
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbit1_data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/90-bench-base.conf:/etc/rabbitmq/conf.d/90-bench-base.conf:ro
+      - ./docker/rabbitmq/91-bench-cluster.conf:/etc/rabbitmq/conf.d/91-bench-cluster.conf:ro
+
+  rabbit2:
+    <<: *rabbit
+    container_name: rabbit2
+    hostname: rabbit2
+    volumes:
+      - rabbit2_data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/90-bench-base.conf:/etc/rabbitmq/conf.d/90-bench-base.conf:ro
+      - ./docker/rabbitmq/91-bench-cluster.conf:/etc/rabbitmq/conf.d/91-bench-cluster.conf:ro
+
+  rabbit3:
+    <<: *rabbit
+    container_name: rabbit3
+    hostname: rabbit3
+    volumes:
+      - rabbit3_data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/90-bench-base.conf:/etc/rabbitmq/conf.d/90-bench-base.conf:ro
+      - ./docker/rabbitmq/91-bench-cluster.conf:/etc/rabbitmq/conf.d/91-bench-cluster.conf:ro
+
+volumes:
+  rabbit1_data:
+    name: rmqeval_rabbit1_data
+  rabbit2_data:
+    name: rmqeval_rabbit2_data
+  rabbit3_data:
+    name: rmqeval_rabbit3_data

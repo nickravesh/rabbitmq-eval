@@ -1,0 +1,10 @@
+.env
+results/raw/
+results/logs/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+slides/deck.pdf
+.venv/
+.DS_Store
