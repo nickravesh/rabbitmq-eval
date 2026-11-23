@@ -1,0 +1,225 @@
+Phase 5 evidence - fault experiments E5-E7 and cluster pilots (specs, one-rep pilots, figures)
+generated: 2026-11-23T14:52:22Z
+git HEAD:  09afdc3b500886751d3766cae788ff84a11febd0  dirty=yes
+
+==================== 1. git log ====================
+$ git log --oneline -8
+09afdc3 fix(m5): consumers re-subscribe after a broker basic.cancel (DEV-015); make test never touches the live broker
+f898624 feat(m5): single-node fault pilots (E5, E7); R1 n/a without confirms (DEV-014); fault figure fixes
+b087371 fix(m5): R3 dip bins must end by t_stop (DEV-013)
+b46c306 feat(m5): E5-E7 fault specs, fault figures, pilot targets; fix consumer respawn and client node order
+b14bf62 feat(m4): single-node pilot results of record, figure fixes, Phase 4 evidence
+8366601 fix(m4): 1-Hz queue depth, broker memory sized to the container, PerfTest rate weighting
+e7601b6 feat(m4): E1-E3 specs, figures and pilot target
+ffefcfa docs(m3): phase-3 evidence
+[exit 0]
+
+==================== 2. make test ====================
+$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench pytest -q -m not integration -p no:cacheprovider
+........................................................................ [ 20%]
+........................................................................ [ 41%]
+........................................................................ [ 61%]
+........................................................................ [ 82%]
+..............................................................           [100%]
+350 passed, 4 deselected in 8.00s
+[exit 0]
+
+==================== 3. validate-spec: fault specs (counts must match §4.4: 30, 10, 5, 10) ====================
+$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench validate-spec experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml
+Spec experiments/e5_broker_crash_single.yaml VALID: 6 configs, 30 runs, est. 5250s
+Spec experiments/e6_leader_kill_cluster3.yaml VALID: 2 configs, 10 runs, est. 2350s
+Spec experiments/e6_quorum_loss_cluster3.yaml VALID: 1 configs, 5 runs, est. 1475s
+Spec experiments/e7_consumer_crash_single.yaml VALID: 2 configs, 10 runs, est. 1750s
+[exit 0]
+
+==================== 4. analyze pilots ====================
+$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
+analyzed 60 runs -> results/pilot/processed
+  runs.csv               60 rows
+  configs.csv            60 rows
+  peak_sustainable.csv   13 rows
+  reliability.csv        13 rows
+  recovery.csv           13 rows
+  perftest.csv           16 rows
+  timeseries.csv         1886 rows
+  latency_cdf.csv        441 rows
+  e1_peak_throughput_cluster3: runs=4 ok=4 valid=4
+  e1_peak_throughput_single: runs=12 ok=12 valid=12
+  e2_latency_vs_load_cluster3: runs=7 ok=7 valid=7
+  e2_latency_vs_load_single: runs=14 ok=14 valid=14
+  e3_burst_overload_single: runs=4 ok=4 valid=4
+  e3_concurrency_single: runs=6 ok=6 valid=6
+  e3_disk_alarm_single: runs=2 ok=2 valid=2
+  e5_broker_crash_single: runs=6 ok=6 valid=6
+  e6_leader_kill_cluster3: runs=2 ok=2 valid=2
+  e6_quorum_loss_cluster3: runs=1 ok=1 valid=1
+  e7_consumer_crash_single: runs=2 ok=2 valid=2
+[exit 0]
+
+==================== 5. fault + cluster pilot runs: validity, reliability, recovery ====================
+$ python: r=pd.read_csv('results/pilot/processed/runs.csv'); r=r[r.experiment.str.startswith(('e5','e6','e7','e1_peak_throughput_cluster3','e2_latency_vs_load_cluster3'))]
+print(r[['experiment','label','status','valid','flags','sent','acked','lost','lost_unconfirmed_mode','unknown','unknown_delivered','unknown_undelivered','duplicates','redelivered_rows','drain_status']].to_string())
+print(r[r.fault_name.notna()][['experiment','label','outage_s','t_publish_resumed_s','client_reconnect_s','consume_stall_s','t_consume_resumed_s','t_recovered_s','t_drained_s','fault_invisible','never_resumed','no_dip','no_backlog']].to_string())
+                     experiment                                    label status  valid               flags      sent     acked  lost  lost_unconfirmed_mode  unknown  unknown_delivered  unknown_undelivered  duplicates  redelivered_rows drain_status
+0   e1_peak_throughput_cluster3                      quorum-cluster3-128     ok   True                 NaN       NaN       NaN   NaN                    NaN      NaN                NaN                  NaN         NaN               NaN          NaN
+1   e1_peak_throughput_cluster3                     quorum-cluster3-1024     ok   True                 NaN       NaN       NaN   NaN                    NaN      NaN                NaN                  NaN         NaN               NaN          NaN
+2   e1_peak_throughput_cluster3                    quorum-cluster3-16384     ok   True                 NaN       NaN       NaN   NaN                    NaN      NaN                NaN                  NaN         NaN               NaN          NaN
+3   e1_peak_throughput_cluster3                   quorum-cluster3-131072     ok   True                 NaN       NaN       NaN   NaN                    NaN      NaN                NaN                  NaN         NaN               NaN          NaN
+16  e2_latency_vs_load_cluster3                      quorum-cluster3-500     ok   True  cpu_oversubscribed   37497.0   37497.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+17  e2_latency_vs_load_cluster3                     quorum-cluster3-1000     ok   True  cpu_oversubscribed   74997.0   74997.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+18  e2_latency_vs_load_cluster3                     quorum-cluster3-2000     ok   True  cpu_oversubscribed  149997.0  149997.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+19  e2_latency_vs_load_cluster3                     quorum-cluster3-3000     ok   True  cpu_oversubscribed  224996.0  224996.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+20  e2_latency_vs_load_cluster3                     quorum-cluster3-4000     ok   True  cpu_oversubscribed  299996.0  299996.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+21  e2_latency_vs_load_cluster3                     quorum-cluster3-6000     ok   True  cpu_oversubscribed  449996.0  449996.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+22  e2_latency_vs_load_cluster3                     quorum-cluster3-8000     ok   True  cpu_oversubscribed  599991.0  599991.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+49       e5_broker_crash_single    classic-persistent_True-confirms_True     ok   True  cpu_oversubscribed   83458.0   83441.0   0.0                    NaN     17.0                1.0                 16.0         0.0               0.0     complete
+50       e5_broker_crash_single   classic-persistent_True-confirms_False     ok   True  cpu_oversubscribed   83141.0       0.0   NaN                    4.0     14.0                0.0                 14.0         0.0               0.0     complete
+51       e5_broker_crash_single   classic-persistent_False-confirms_True     ok   True  cpu_oversubscribed   82912.0   82892.0   0.0                    NaN     20.0                0.0                 20.0         0.0               0.0     complete
+52       e5_broker_crash_single  classic-persistent_False-confirms_False     ok   True  cpu_oversubscribed   82857.0       0.0   NaN                    4.0     14.0                0.0                 14.0         0.0               0.0     complete
+53       e5_broker_crash_single     quorum-persistent_True-confirms_True     ok   True  cpu_oversubscribed   83391.0   83376.0   0.0                    NaN     15.0                0.0                 15.0         1.0               1.0     complete
+54       e5_broker_crash_single    quorum-persistent_True-confirms_False     ok   True  cpu_oversubscribed   83149.0       0.0   NaN                    4.0     11.0                0.0                 11.0         1.0               1.0     complete
+55      e6_leader_kill_cluster3                    quorum-kill-home-node     ok   True  cpu_oversubscribed  134999.0  134999.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+56      e6_leader_kill_cluster3                   classic-kill-home-node     ok   True  cpu_oversubscribed  134998.0  102694.0   0.0                    NaN      0.0                0.0                  0.0         0.0               0.0     complete
+57      e6_quorum_loss_cluster3                       quorum-quorum-loss     ok   True  cpu_oversubscribed  154687.0  132681.0   0.0                    NaN  22006.0              647.0              21359.0         0.0               0.0     complete
+58     e7_consumer_crash_single                   classic-consumer-crash     ok   True  cpu_oversubscribed  104999.0  104999.0   0.0                    NaN      0.0                0.0                  0.0         0.0             100.0     complete
+59     e7_consumer_crash_single                    quorum-consumer-crash     ok   True  cpu_oversubscribed  104998.0  104998.0   0.0                    NaN      0.0                0.0                  0.0         0.0             100.0     complete
+                  experiment                                    label   outage_s  t_publish_resumed_s  client_reconnect_s  consume_stall_s  t_consume_resumed_s  t_recovered_s  t_drained_s fault_invisible never_resumed no_dip no_backlog
+49    e5_broker_crash_single    classic-persistent_True-confirms_True  21.562321            21.574966           21.564252        21.561310            21.574703      21.999808     0.000000           False         False  False       True
+50    e5_broker_crash_single   classic-persistent_True-confirms_False        NaN                  NaN           21.881768        21.882427            21.897285      21.999845     0.000000             NaN           NaN  False       True
+51    e5_broker_crash_single   classic-persistent_False-confirms_True  22.110706            22.133436           22.122486        22.110797            22.133622      22.999703     0.000000           False         False  False       True
+52    e5_broker_crash_single  classic-persistent_False-confirms_False        NaN                  NaN           22.168985        22.164378            22.177189      22.999609     0.000000             NaN           NaN  False       True
+53    e5_broker_crash_single     quorum-persistent_True-confirms_True  21.786627            21.794538           21.621521        21.785039            21.793278      21.999909     0.000000           False         False  False       True
+54    e5_broker_crash_single    quorum-persistent_True-confirms_False        NaN                  NaN           21.868214        22.202818            22.210298      21.999944     0.000000             NaN           NaN  False       True
+55   e6_leader_kill_cluster3                    quorum-kill-home-node   4.674379            61.099327                 NaN         2.150564            58.577352      60.999905    63.047843           False         False  False      False
+56   e6_leader_kill_cluster3                   classic-kill-home-node  32.306662            32.317850                 NaN        32.313521            32.324582      32.999884     0.000000           False         False  False       True
+57   e6_quorum_loss_cluster3                       quorum-quorum-loss  32.326152            32.410978           32.396245        32.019037            32.109408      31.999897   104.093940           False         False  False      False
+58  e7_consumer_crash_single                   classic-consumer-crash   0.000000                  NaN                 NaN         0.000000                  NaN       0.000000     1.129812            True         False   True      False
+59  e7_consumer_crash_single                    quorum-consumer-crash   0.000000                  NaN                 NaN         0.000000                  NaN       0.000000     0.000000            True         False   True       True
+[exit 0]
+
+==================== 6. spot-check one message by hand per fault experiment (§8 Phase 5): join publish and delivery logs directly ====================
+$ python: import glob
+for exp in ['e5_broker_crash_single','e6_leader_kill_cluster3','e6_quorum_loss_cluster3','e7_consumer_crash_single']:
+    for d in sorted(glob.glob(f'results/pilot/raw/{exp}/*/rep1'))[:1]:
+        pub=pd.concat([pd.read_parquet(f) for f in glob.glob(d+'/producer-*.parquet')])
+        dl=pd.concat([pd.read_parquet(f) for f in glob.glob(d+'/consumer-*.part*.parquet')])
+        cnt=dl.groupby(['producer_id','seq']).size().rename('count')
+        j=pub.set_index(['producer_id','seq']).join(cnt).fillna({'count':0})
+        acked=j[j.outcome==1]
+        print(exp, d.split('/')[-2], 'sent', len(j), 'acked', len(acked), 'lost(by hand)', int((acked['count']==0).sum()),
+              'unknown', int((j.outcome==3).sum()), 'duplicates(by hand)', int((j['count']-1).clip(lower=0).sum()))
+        m=acked.iloc[len(acked)//2]; key=m.name
+        rows=dl[(dl.producer_id==key[0])&(dl.seq==key[1])]
+        print('   message', key, 'outcome', int(m.outcome), 'deliveries', len(rows), rows[['consumer_id','redelivered']].to_dict('records'))
+e5_broker_crash_single c01_41ea4841 sent 83458 acked 83441 lost(by hand) 0 unknown 17 duplicates(by hand) 0
+   message (np.uint16(0), np.uint64(1)) outcome 1 deliveries 1 [{'consumer_id': 0, 'redelivered': False}]
+e6_leader_kill_cluster3 c01_395d785d sent 134999 acked 134999 lost(by hand) 0 unknown 0 duplicates(by hand) 0
+   message (np.uint16(1), np.uint64(67500)) outcome 1 deliveries 1 [{'consumer_id': 1, 'redelivered': False}]
+e6_quorum_loss_cluster3 c01_37a8eec1 sent 154687 acked 132681 lost(by hand) 0 unknown 22006 duplicates(by hand) 0
+   message (np.uint16(1), np.uint64(77344)) outcome 1 deliveries 1 [{'consumer_id': 0, 'redelivered': False}]
+e7_consumer_crash_single c01_610d947d sent 104999 acked 104999 lost(by hand) 0 unknown 0 duplicates(by hand) 0
+   message (np.uint16(1), np.uint64(52500)) outcome 1 deliveries 1 [{'consumer_id': 1, 'redelivered': False}]
+[exit 0]
+
+==================== 7. F5 acceptance: producers stall after both kills and resume after the first start (+30 s) ====================
+$ python: import glob,json
+from rmqbench.metrics.load import load_run
+r=pd.read_csv('results/pilot/processed/runs.csv'); f=r[r.experiment=='e6_quorum_loss_cluster3']
+print(f[['label','outage_start_s','outage_end_s','outage_s','t_publish_resumed_s','never_resumed','unknown','lost']].to_string())
+for d in glob.glob('results/pilot/raw/e6_quorum_loss_cluster3/*/rep1'):
+    for line in open(d+'/events-orchestrator.jsonl'):
+        e=json.loads(line)
+        if e['event']=='fault_step': print('  fault_step', e['data']['action'], e['data']['target'], 'ok', e['data']['ok'])
+print('acceptance: outage_start <= 1 s after t_f and 30 s <= t_publish_resumed_s < 60 s:',
+      bool(((f.outage_start_s<=1)&(f.t_publish_resumed_s>=30)&(f.t_publish_resumed_s<60)).all()))
+                 label  outage_start_s  outage_end_s   outage_s  t_publish_resumed_s never_resumed  unknown  lost
+57  quorum-quorum-loss        0.084825     32.410978  32.326152            32.410978         False  22006.0   0.0
+  fault_step kill rabbit2 ok True
+  fault_step kill rabbit3 ok True
+  fault_step start rabbit2 ok True
+  fault_step start rabbit3 ok True
+acceptance: outage_start <= 1 s after t_f and 30 s <= t_publish_resumed_s < 60 s: True
+[exit 0]
+
+==================== 8. F6 acceptance: duplicates <= prefetch (100) and lost == 0 ====================
+$ python: r=pd.read_csv('results/pilot/processed/runs.csv'); f=r[r.experiment=='e7_consumer_crash_single']
+print(f[['label','prefetch','lost','duplicates','dup_messages','redelivered_rows']].to_string())
+print('acceptance:', bool(((f.duplicates<=f.prefetch)&(f.lost==0)).all()))
+                     label  prefetch  lost  duplicates  dup_messages  redelivered_rows
+58  classic-consumer-crash       100   0.0         0.0           0.0             100.0
+59   quorum-consumer-crash       100   0.0         0.0           0.0             100.0
+acceptance: True
+[exit 0]
+
+==================== 9. E1/E2 cluster3 pilots valid ====================
+$ python: r=pd.read_csv('results/pilot/processed/runs.csv'); c=r[r.experiment.isin(['e1_peak_throughput_cluster3','e2_latency_vs_load_cluster3'])]
+print(c[['experiment','label','status','valid','flags','consumed_mean','recv_rate_mean','p50_ms','p99_ms','lost']].to_string()); print('all valid:', bool(c.valid.all()), 'n', len(c))
+                     experiment                   label status  valid               flags  consumed_mean  recv_rate_mean      p50_ms       p99_ms  lost
+0   e1_peak_throughput_cluster3     quorum-cluster3-128     ok   True                 NaN   11187.512517    11187.512517         NaN          NaN   NaN
+1   e1_peak_throughput_cluster3    quorum-cluster3-1024     ok   True                 NaN    8657.709988     8657.709988         NaN          NaN   NaN
+2   e1_peak_throughput_cluster3   quorum-cluster3-16384     ok   True                 NaN    3684.441893     3684.441893         NaN          NaN   NaN
+3   e1_peak_throughput_cluster3  quorum-cluster3-131072     ok   True                 NaN    1022.091048     1022.091048         NaN          NaN   NaN
+16  e2_latency_vs_load_cluster3     quorum-cluster3-500     ok   True  cpu_oversubscribed     500.000000             NaN    1.180625     4.130542   0.0
+17  e2_latency_vs_load_cluster3    quorum-cluster3-1000     ok   True  cpu_oversubscribed    1000.000000             NaN    1.061750    17.520375   0.0
+18  e2_latency_vs_load_cluster3    quorum-cluster3-2000     ok   True  cpu_oversubscribed    1964.483333             NaN    2.939083  1042.415375   0.0
+19  e2_latency_vs_load_cluster3    quorum-cluster3-3000     ok   True  cpu_oversubscribed    3000.033333             NaN    3.226750  3102.017751   0.0
+20  e2_latency_vs_load_cluster3    quorum-cluster3-4000     ok   True  cpu_oversubscribed    3995.316667             NaN    7.570000   360.831583   0.0
+21  e2_latency_vs_load_cluster3    quorum-cluster3-6000     ok   True  cpu_oversubscribed    5997.800000             NaN   41.434459   596.200334   0.0
+22  e2_latency_vs_load_cluster3    quorum-cluster3-8000     ok   True  cpu_oversubscribed    7427.166667             NaN  173.883125  5708.149461   0.0
+all valid: True n 11
+[exit 0]
+
+==================== 10. figures from pilot data ====================
+$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench figures --processed results/pilot/processed --out results/pilot/figures
+  fig_e1_peak_throughput_by_size: ok
+  fig_e1_cluster_vs_single: ok
+  fig_e2_latency_vs_load: ok
+  fig_e2_throughput_vs_offered: ok
+  fig_e2_latency_cdf: ok
+  fig_e2_resources: ok
+  fig_e3_burst_timeseries: ok
+  fig_e3_overload_timeseries: ok
+  fig_e3_concurrency: ok
+  fig_e3_disk_alarm_timeline: ok
+  fig_fault_timeline: ok
+  fig_recovery_boxplots: ok
+  fig_reliability_table: ok
+[exit 0]
+
+==================== 11. fault figure files ====================
+$ sh -c ls -l results/pilot/figures | grep -E 'fault_timeline|recovery|reliability'
+-rw-r--r--  1 ali  staff  286848 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.png
+-rw-r--r--  1 ali  staff   33436 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.svg
+-rw-r--r--  1 ali  staff  271353 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.png
+-rw-r--r--  1 ali  staff   34278 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.svg
+-rw-r--r--  1 ali  staff  288125 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.png
+-rw-r--r--  1 ali  staff   34180 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.svg
+-rw-r--r--  1 ali  staff  273418 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.png
+-rw-r--r--  1 ali  staff   33384 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.svg
+-rw-r--r--  1 ali  staff  291334 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.png
+-rw-r--r--  1 ali  staff   34166 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.svg
+-rw-r--r--  1 ali  staff  275517 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.png
+-rw-r--r--  1 ali  staff   34109 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.svg
+-rw-r--r--  1 ali  staff  254813 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.png
+-rw-r--r--  1 ali  staff   31585 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.svg
+-rw-r--r--  1 ali  staff  273352 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.png
+-rw-r--r--  1 ali  staff   33671 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.svg
+-rw-r--r--  1 ali  staff  281409 Nov 23 06:52 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.png
+-rw-r--r--  1 ali  staff   39053 Nov 23 06:52 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.svg
+-rw-r--r--  1 ali  staff  227417 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.png
+-rw-r--r--  1 ali  staff   33363 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.svg
+-rw-r--r--  1 ali  staff  229363 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.png
+-rw-r--r--  1 ali  staff   31611 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.svg
+-rw-r--r--  1 ali  staff  220944 Nov 23 06:52 fig_recovery_boxplots.png
+-rw-r--r--  1 ali  staff   79069 Nov 23 06:52 fig_recovery_boxplots.svg
+-rw-r--r--  1 ali  staff  279039 Nov 23 06:52 fig_reliability_table.png
+-rw-r--r--  1 ali  staff   62322 Nov 23 06:52 fig_reliability_table.svg
+[exit 0]
+
+==================== 12. overnight script now finds Batch B and C specs (dry run of the spec check) ====================
+$ sh -c for s in experiments/e5_broker_crash_single.yaml experiments/e7_consumer_crash_single.yaml experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml; do test -f $s && echo found $s; done | sort -u
+found experiments/e5_broker_crash_single.yaml
+found experiments/e6_leader_kill_cluster3.yaml
+found experiments/e6_quorum_loss_cluster3.yaml
+found experiments/e7_consumer_crash_single.yaml
+[exit 0]

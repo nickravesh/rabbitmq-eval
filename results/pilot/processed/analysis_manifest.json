@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-11-23T14:34:38Z",
-  "git_commit": "f89862477ca43c07ec97b4e7d353faae31dc48e9",
+  "generated_utc": "2026-11-23T14:52:39Z",
+  "git_commit": "09afdc3b500886751d3766cae788ff84a11febd0",
   "n_runs": 60,
   "experiments": {
     "e1_peak_throughput_cluster3": {
@@ -120,7 +120,7 @@
       "ok": 2,
       "valid": 2,
       "git_commits": [
-        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
+        "09afdc3b500886751d3766cae788ff84a11febd0"
       ],
       "git_commit_mixture": false,
       "docker_vm": [
@@ -134,7 +134,7 @@
       "ok": 1,
       "valid": 1,
       "git_commits": [
-        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
+        "09afdc3b500886751d3766cae788ff84a11febd0"
       ],
       "git_commit_mixture": false,
       "docker_vm": [
@@ -160,14 +160,7 @@
   },
   "invalid_runs": [],
   "failed_runs": [],
-  "drain_incomplete_runs": [
-    {
-      "run_id": "e6_leader_kill_cluster3__c02_610d947d__r01",
-      "run_dir": "results/pilot/raw/e6_leader_kill_cluster3/c02_610d947d/rep1",
-      "status": "ok",
-      "reason": "cpu_oversubscribed;drain_incomplete"
-    }
-  ],
+  "drain_incomplete_runs": [],
   "flagged_runs": [
     {
       "run_id": "e2_latency_vs_load_cluster3__c01_ffd2d882__r01",
@@ -401,7 +394,7 @@
       "run_id": "e6_leader_kill_cluster3__c02_610d947d__r01",
       "run_dir": "results/pilot/raw/e6_leader_kill_cluster3/c02_610d947d/rep1",
       "status": "ok",
-      "reason": "cpu_oversubscribed;drain_incomplete"
+      "reason": "cpu_oversubscribed"
     },
     {
       "run_id": "e6_quorum_loss_cluster3__c01_37a8eec1__r01",
@@ -429,7 +422,7 @@
     "reliability.csv": 13,
     "recovery.csv": 13,
     "perftest.csv": 16,
-    "timeseries.csv": 1973,
+    "timeseries.csv": 1886,
     "latency_cdf.csv": 441
   }
 }

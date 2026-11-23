@@ -20,12 +20,24 @@ def _fmt_rate(v: float | None) -> str:
     return "n/a" if v is None or pd.isna(v) else f"{v:,.0f}"
 
 
-def _takeaway(peaks: dict[tuple[str, str], float | None]) -> str:
-    """Title generated from the data (§6.3): peak sustainable rate per series."""
-    parts = [f"{q}-{t}: {_fmt_rate(peaks.get((q, t)))} msg/s" for q, t in PANELS if (q, t) in peaks]
+def _takeaway(peaks: dict[tuple[str, str], float | None],
+              tested_max: dict[tuple[str, str], float] | None = None) -> str:
+    """Title generated from the data (§6.3): peak sustainable rate per series. A peak equal to the
+    highest tested rate is a lower bound, not a measured limit, and is shown as such."""
+    tested_max = tested_max or {}
+
+    def one(q: str, t: str) -> str:
+        pk, mx = peaks.get((q, t)), tested_max.get((q, t))
+        if pk is not None and mx is not None and not pd.isna(pk) and pk >= mx:
+            return f"{q}-{t}: \u2265 {_fmt_rate(pk)}*"
+        return f"{q}-{t}: {_fmt_rate(pk)}"
+
+    parts = [one(q, t) for q, t in PANELS if (q, t) in peaks]
+    star = any(p.endswith("*") for p in parts)
     if not parts:
         return "Latency vs offered load (no sustainable rate determined)"
-    return "Peak sustainable rate - " + "; ".join(parts)
+    head = "Peak sustainable rate, msg/s" + (" (* = highest rate tested; limit not reached)" if star else "")
+    return head + "\n" + "; ".join(parts)
 
 
 def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
@@ -45,10 +57,11 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
 
     apply_style()
     fig, axes = plt.subplots(1, 3, sharey=True, sharex=True)
-    fig.subplots_adjust(left=0.07, right=0.98, top=0.78, bottom=0.24, wspace=0.08)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.76, bottom=0.24, wspace=0.08)
     peaks: dict[tuple[str, str], float | None] = {}
     footnotes = []
     all_lat = []
+    tested_max: dict[tuple[str, str], float] = {}
     for ax, (qt, topo) in zip(axes, PANELS):
         ax.set_title(f"{qt} - {topo}")
         ax.set_xlabel("offered rate (msg/s)")
@@ -78,10 +91,14 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
                 if not m.empty and not pd.isna(m["peak_sustainable"].iloc[0]):
                     pk = float(m["peak_sustainable"].iloc[0])
             peaks[(qt, topo)] = pk
+            tested_max[(qt, topo)] = float(s["rate_total_target"].max())
             if pk is not None:
                 ax.axvline(pk, color="#999999", linewidth=2, zorder=0)
-                ax.text(pk, 0.99, "peak sustainable ", transform=ax.get_xaxis_transform(), color="#777777",
-                        fontsize=11, va="top", ha="right")
+                lo, hi = ax.get_xlim()
+                left_half = pk < lo + 0.5 * (hi - lo)  # keep the label inside its own panel
+                ax.text(pk, 0.99, " peak sustainable" if left_half else "peak sustainable ",
+                        transform=ax.get_xaxis_transform(), color="#777777", fontsize=11, va="top",
+                        ha="left" if left_half else "right")
             footnotes.append(f"{qt}-{topo}: n valid reps per point = "
                              + ", ".join(str(int(n)) for n in s["n_valid"]))
     axes[0].xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v / 1000:g}k" if v else "0"))
@@ -93,8 +110,8 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
                for p in ("p50", "p95", "p99")]
     handles.append(plt.Line2D([], [], color="#333333", marker="o", markerfacecolor="white", linestyle="none",
                               label="hollow: client-limited"))
-    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.935), fontsize=12)
-    fig.suptitle(_takeaway(peaks), fontsize=16, y=0.99)
+    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.885), fontsize=12)
+    fig.suptitle(_takeaway(peaks, tested_max), fontsize=16, y=0.99)
     note = "; ".join(footnotes) + f". Error bars: p99 min-max over valid reps. Source: {', '.join(exps)}."
     caption(fig, CAPTION, note)
     paths = save(fig, "fig_e2_latency_vs_load", out)
