@@ -82,7 +82,7 @@
     <text x="1135" y="422" text-anchor="middle" font-size="14" font-weight="normal" fill="#555555">queue leader</text>
   </g>
   <text x="660" y="466" font-size="15" fill="#555555">dashed = cluster3 only · Raft replication among the 3 quorum replicas</text>
-  <text x="660" y="490" font-size="15" fill="#555555">wiped and restarted before every run · 2 GB / 2 CPU per node</text>
+  <text x="660" y="490" font-size="15" fill="#555555">wiped and restarted before every run · 2 GB / 1.5 CPU per node</text>
 
   <!-- arrows: publish, confirm, deliver, ack -->
   <path d="M474 262 C 560 262, 580 205, 656 205" fill="none" stroke="#0072B2" stroke-width="3" marker-end="url(#arrow-blue)"/>

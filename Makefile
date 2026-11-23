@@ -89,8 +89,9 @@ figures:
 
 # Deck numbers come from key_numbers.json of the results of record (DEV-012); KEYS= to use another table set.
 KEYS ?= results/pilot/processed/key_numbers.json
+FIGS ?= ../results/pilot/figures
 slides:
-	$(BENCH) rmqbench render-deck --key-numbers $(KEYS)
+	$(BENCH) rmqbench render-deck --key-numbers $(KEYS) --figures $(FIGS)
 	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.pdf --allow-local-files
 	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.html --allow-local-files
 
@@ -111,11 +112,21 @@ RAW ?= results/raw
 archive-raw:
 	bash scripts/archive_raw.sh $(RAW)
 
+# A topology switch needs down + wipe (a single node never boots on a cluster volume, WORKLOG 2026-11-22).
+# (Separate $(MAKE) calls: make runs a goal only once per invocation, so a repeated `down wipe` would be skipped.)
 reproduce-quick:
-	$(MAKE) init build up-single smoke up-cluster smoke-cluster analyze figures
+	$(MAKE) init build
+	$(MAKE) down wipe up-single smoke
+	$(MAKE) down wipe up-cluster smoke-cluster
+	$(MAKE) analyze figures
 
+# Full scientific reproduction (spec repetitions, ~10+ h): results/raw -> results/processed, figures, deck.
 reproduce:
-	$(MAKE) reproduce-quick calibrate all-experiments analyze figures slides
+	$(MAKE) reproduce-quick
+	$(MAKE) down wipe up-single calibrate
+	$(MAKE) all-experiments
+	$(MAKE) analyze figures
+	$(MAKE) slides KEYS=results/processed/key_numbers.json FIGS=../results/figures
 
 # Phase 4/5 pilots: 1 rep per configuration into a separate tree (never mixed into results/raw).
 PILOT_SINGLE = experiments/e1_peak_throughput_single.yaml experiments/e2_latency_vs_load_single.yaml experiments/e3_burst_overload_single.yaml experiments/e3_concurrency_single.yaml experiments/e3_disk_alarm_single.yaml

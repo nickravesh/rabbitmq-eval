@@ -261,6 +261,7 @@ def render_deck_cmd(
     template: str = typer.Option("slides/deck.template.md", help="Deck template with {{key}} placeholders"),
     key_numbers: str = typer.Option("results/pilot/processed/key_numbers.json", help="key_numbers.json"),
     out: str = typer.Option("slides/deck.md", help="Rendered Marp deck"),
+    figures: str = typer.Option("../results/pilot/figures", help="Figure directory, relative to the deck"),
 ) -> None:
     """Fill the deck template from key_numbers.json (every number on a slide is traceable, §6.5)."""
     import json
@@ -269,6 +270,7 @@ def render_deck_cmd(
 
     payload = json.loads(Path(key_numbers).read_text())
     text, unknown = render_template(Path(template).read_text(), payload)
+    text = text.replace("../results/pilot/figures/", figures.rstrip("/") + "/")
     Path(out).write_text(text, encoding="utf-8")
     typer.echo(f"wrote {out}")
     if unknown:
