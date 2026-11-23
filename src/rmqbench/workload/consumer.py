@@ -132,13 +132,50 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
             except Exception:  # noqa: BLE001
                 stats.ack_failed += 1
 
+    current: dict[str, Any] = {"channel": None, "resub": None}
+
+    async def subscribe(connection: aio_pika.abc.AbstractConnection) -> None:
+        """Open a channel and start consuming; a broker basic.cancel triggers a re-subscribe."""
+        channel = await connection.channel()
+        current["channel"] = channel
+        await channel.set_qos(prefetch_count=cfg.prefetch)
+        underlay = await channel.get_underlay_channel()
+        underlay.on_consumer_cancel_callbacks.add(
+            lambda _frame, c=connection: on_broker_cancel(c))
+        queue = await channel.get_queue(cfg.queue_name, ensure=False)
+        await queue.consume(on_message, no_ack=cfg.ack == "auto")
+
+    def on_broker_cancel(connection: aio_pika.abc.AbstractConnection) -> None:
+        # The queue's node went down (classic queue in a cluster) while our own connection stayed
+        # up: the consumer is gone but no reconnect will happen. Re-subscribe until the queue is
+        # back, as a real client must (DEV-015).
+        events.emit("consumer_cancelled", queue=cfg.queue_name)
+        stats.link_state = "DOWN"
+        task = current.get("resub")
+        if task is None or task.done():
+            current["resub"] = asyncio.create_task(resubscribe(connection))
+
+    async def resubscribe(connection: aio_pika.abc.AbstractConnection) -> None:
+        attempts = 0
+        while not link_stop.is_set() and not connection.is_closed:
+            attempts += 1
+            old = current.get("channel")
+            if old is not None and not old.is_closed:
+                try:
+                    await old.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                await subscribe(connection)
+                events.emit("consumer_resubscribed", queue=cfg.queue_name, attempts=attempts)
+                stats.link_state = "UP"
+                return
+            except Exception:  # noqa: BLE001  (queue unavailable: 404 closes the channel)
+                await asyncio.sleep(0.25)
+
     async def on_up(connection: aio_pika.abc.AbstractConnection) -> None:
         try:
-            channel = await connection.channel()
-            await channel.set_qos(prefetch_count=cfg.prefetch)
-            queue = await channel.get_queue(cfg.queue_name, ensure=False)
-            no_ack = cfg.ack == "auto"
-            await queue.consume(on_message, no_ack=no_ack)
+            await subscribe(connection)
             channel_ready.set()
             stats.link_state = "UP"
         except Exception as e:  # noqa: BLE001

@@ -2,7 +2,7 @@
 # Overnight batch runner (§8 Phases 4-6, §4.5 #9). Resumable: re-run the same command to continue.
 #
 #   scripts/overnight.sh A        # single-node E1, E2, E3 core specs (Batch A)
-#   scripts/overnight.sh B        # single-node fault specs: E5/F1, E7/F6 (Batch B; specs come in Phase 5)
+#   scripts/overnight.sh B        # single-node fault specs: E5/F1, E7/F6 (Batch B; F7 runs in Batch A as part of E3)
 #   scripts/overnight.sh C        # cluster3: E1, E2, E6/F3+F5 (Batch C)
 #   scripts/overnight.sh all      # A, B, C in order (switches topology between B and C)
 #

@@ -239,7 +239,7 @@ def test_bva_rate_limit_1_gb_per_sec() -> None:
 
 def test_bva_topology_declare_100_queues() -> None:
     """BVA: BrokerEnvironment cleanly provisions large queue topology (100 queues)."""
-    env = BrokerEnvironment()
-    topo = env.declare_topology(queue_type="classic", queue_count=100, home_node="rabbit1")
-    assert len(topo["queues"]) == 100
-    assert topo["queues"][99]["name"] == "bench.q.99"
+    env = BrokerEnvironment()  # pure build_topology: no broker calls during `make test`
+    queues, bindings = env.build_topology(queue_type="classic", queue_count=100, home_node="rabbit1")
+    assert len(queues) == 100 and len(bindings) == 100
+    assert queues[99]["name"] == "bench.q.99"

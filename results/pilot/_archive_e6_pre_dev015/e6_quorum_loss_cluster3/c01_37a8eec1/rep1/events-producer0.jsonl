@@ -1,0 +1,3 @@
+{"t_ns": 44715720243017, "src": "producer:0", "event": "worker_ready", "data": {"role": "producer", "worker_id": 0}}
+{"t_ns": 44794745616887, "src": "producer:0", "event": "connection_lost", "data": {"host": "rabbit1", "port": 5672}}
+{"t_ns": 44795006513262, "src": "producer:0", "event": "connection_restored", "data": {"host": "rabbit1", "port": 5672}}

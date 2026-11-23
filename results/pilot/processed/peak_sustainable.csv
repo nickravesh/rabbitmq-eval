@@ -1,4 +1,5 @@
 experiment,series_label,peak_sustainable,first_failing_rate,knee_found
+e2_latency_vs_load_cluster3,quorum-cluster3-1024B-3p3c,1000.0,2000.0,True
 e2_latency_vs_load_single,classic-single-1024B-3p3c,8000.0,,False
 e2_latency_vs_load_single,quorum-single-1024B-3p3c,8000.0,,False
 e3_burst_overload_single,classic-single-1024B-3p2c,,3000.0,False

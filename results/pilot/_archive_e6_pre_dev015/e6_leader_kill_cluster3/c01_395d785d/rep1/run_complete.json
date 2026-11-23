@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "flags": [
+    "cpu_oversubscribed"
+  ],
+  "drain_status": "complete",
+  "valid": true
+}

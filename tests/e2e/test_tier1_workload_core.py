@@ -201,12 +201,13 @@ def test_amqp_link_default_url() -> None:
 
 def test_broker_environment_declare_classic_queue() -> None:
     """Feature 8: Declarative topology for classic queue matches §2.4."""
+    # Pure: build_topology never calls the broker (a live declare would hit a running experiment).
     env = BrokerEnvironment()
-    topo = env.declare_topology(queue_type="classic", queue_count=2, home_node="rabbit1")
-    assert topo["exchange"]["name"] == "bench.x"
-    assert len(topo["queues"]) == 2
-    assert topo["queues"][0]["name"] == "bench.q.0"
-    assert topo["queues"][0]["arguments"]["x-queue-type"] == "classic"
+    queues, bindings = env.build_topology(queue_type="classic", queue_count=2, home_node="rabbit1")
+    assert bindings[0]["exchange"] == "bench.x"
+    assert len(queues) == 2
+    assert queues[0]["name"] == "bench.q.0"
+    assert queues[0]["arguments"]["x-queue-type"] == "classic"
 
 
 def test_broker_environment_declare_quorum_queue() -> None:

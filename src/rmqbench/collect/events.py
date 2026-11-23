@@ -19,6 +19,8 @@ CLOSED_EVENT_SET = {
     "t_fault",
     "connection_lost",
     "connection_restored",
+    "consumer_cancelled",      # broker basic.cancel (queue's node down / queue deleted) (DEV-015)
+    "consumer_resubscribed",   # consumer re-registered after a broker cancel (DEV-015)
     "crash_injected",
     "producers_stop",
     "drain_start",

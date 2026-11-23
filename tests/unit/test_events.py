@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from rmqbench.collect.events import CLOSED_EVENT_SET, EventLog, read_events
 
-# The closed event list from §2.6 / §7.1
+# The closed event list from §2.6 / §7.1, plus the two consumer-cancel events of DEV-015
 EXPECTED_EVENTS = {
     "run_start",
     "env_reset_start",
@@ -18,6 +18,8 @@ EXPECTED_EVENTS = {
     "t_fault",
     "connection_lost",
     "connection_restored",
+    "consumer_cancelled",     # DEV-015
+    "consumer_resubscribed",  # DEV-015
     "crash_injected",
     "producers_stop",
     "drain_start",

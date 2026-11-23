@@ -1,0 +1,13 @@
+{"t_ns": 44312175618753, "src": "orchestrator", "event": "run_start", "data": {"run_id": "e6_leader_kill_cluster3__c01_395d785d__r01", "experiment": "e6_leader_kill_cluster3", "config_id": "c01_395d785d", "rep": 1}}
+{"t_ns": 44312176346586, "src": "orchestrator", "event": "env_reset_start", "data": {}}
+{"t_ns": 44448406615147, "src": "orchestrator", "event": "env_reset_done", "data": {"timings": {"stop": 30.432463680001092, "wipe": 0.39964741700532613, "start": 98.11432525100099, "cluster": 7.283372795995092, "total_s": 136.2302708520001}}}
+{"t_ns": 44452549936232, "src": "orchestrator", "event": "topology_declared", "data": {"exchange": "bench.x", "queues": ["bench.q.0"], "bindings": ["bench.q.0"]}}
+{"t_ns": 44455596853025, "src": "orchestrator", "event": "t_start", "data": {"t_start_ns": 44455596727191}}
+{"t_ns": 44470596798490, "src": "orchestrator", "event": "warmup_end", "data": {}}
+{"t_ns": 44500596826253, "src": "orchestrator", "event": "t_fault", "data": {}}
+{"t_ns": 44500672919837, "src": "orchestrator", "event": "fault_step", "data": {"action": "kill", "target": "rabbit3", "t_before_ns": 44500597288420, "t_after_ns": 44500672914920, "ok": true, "error": null}}
+{"t_ns": 44530658039600, "src": "orchestrator", "event": "fault_step", "data": {"action": "start", "target": "rabbit3", "t_before_ns": 44530596980600, "t_after_ns": 44530658036725, "ok": true, "error": null}}
+{"t_ns": 44591355947753, "src": "orchestrator", "event": "producers_stop", "data": {"scheduled_ns": 44590596826253}}
+{"t_ns": 44591356390586, "src": "orchestrator", "event": "drain_start", "data": {}}
+{"t_ns": 44594367236046, "src": "orchestrator", "event": "drain_done", "data": {"status": "complete"}}
+{"t_ns": 44595279514046, "src": "orchestrator", "event": "run_end", "data": {"status": "ok", "flags": ["cpu_oversubscribed"]}}

@@ -1,14 +1,42 @@
 {
-  "generated_utc": "2026-11-23T13:40:14Z",
-  "git_commit": "b087371741dbb420cb3c6c5c7c13e85103955837",
-  "n_runs": 46,
+  "generated_utc": "2026-11-23T14:34:38Z",
+  "git_commit": "f89862477ca43c07ec97b4e7d353faae31dc48e9",
+  "n_runs": 60,
   "experiments": {
+    "e1_peak_throughput_cluster3": {
+      "runs": 4,
+      "ok": 4,
+      "valid": 4,
+      "git_commits": [
+        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
     "e1_peak_throughput_single": {
       "runs": 12,
       "ok": 12,
       "valid": 12,
       "git_commits": [
         "836660116bd328a3fb7ecc8a1085dcbd14511460"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e2_latency_vs_load_cluster3": {
+      "runs": 7,
+      "ok": 7,
+      "valid": 7,
+      "git_commits": [
+        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
       ],
       "git_commit_mixture": false,
       "docker_vm": [
@@ -87,6 +115,34 @@
       "docker_vm_drift": false,
       "unknown_git_commit": 0
     },
+    "e6_leader_kill_cluster3": {
+      "runs": 2,
+      "ok": 2,
+      "valid": 2,
+      "git_commits": [
+        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e6_quorum_loss_cluster3": {
+      "runs": 1,
+      "ok": 1,
+      "valid": 1,
+      "git_commits": [
+        "f89862477ca43c07ec97b4e7d353faae31dc48e9"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
     "e7_consumer_crash_single": {
       "runs": 2,
       "ok": 2,
@@ -104,8 +160,57 @@
   },
   "invalid_runs": [],
   "failed_runs": [],
-  "drain_incomplete_runs": [],
+  "drain_incomplete_runs": [
+    {
+      "run_id": "e6_leader_kill_cluster3__c02_610d947d__r01",
+      "run_dir": "results/pilot/raw/e6_leader_kill_cluster3/c02_610d947d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed;drain_incomplete"
+    }
+  ],
   "flagged_runs": [
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c01_ffd2d882__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c01_ffd2d882/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c02_a9c26eef__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c02_a9c26eef/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c03_0d2eb611__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c03_0d2eb611/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c04_52906851__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c04_52906851/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c05_51d9035b__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c05_51d9035b/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c06_ee6e14b2__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c06_ee6e14b2/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_cluster3__c07_34eecf7b__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_cluster3/c07_34eecf7b/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
     {
       "run_id": "e2_latency_vs_load_single__c01_4909c02d__r01",
       "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c01_4909c02d/rep1",
@@ -287,6 +392,24 @@
       "reason": "cpu_oversubscribed"
     },
     {
+      "run_id": "e6_leader_kill_cluster3__c01_395d785d__r01",
+      "run_dir": "results/pilot/raw/e6_leader_kill_cluster3/c01_395d785d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e6_leader_kill_cluster3__c02_610d947d__r01",
+      "run_dir": "results/pilot/raw/e6_leader_kill_cluster3/c02_610d947d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed;drain_incomplete"
+    },
+    {
+      "run_id": "e6_quorum_loss_cluster3__c01_37a8eec1__r01",
+      "run_dir": "results/pilot/raw/e6_quorum_loss_cluster3/c01_37a8eec1/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
       "run_id": "e7_consumer_crash_single__c01_610d947d__r01",
       "run_dir": "results/pilot/raw/e7_consumer_crash_single/c01_610d947d/rep1",
       "status": "ok",
@@ -300,13 +423,13 @@
     }
   ],
   "tables": {
-    "runs.csv": 46,
-    "configs.csv": 46,
-    "peak_sustainable.csv": 12,
-    "reliability.csv": 10,
-    "recovery.csv": 10,
-    "perftest.csv": 12,
-    "timeseries.csv": 1439,
-    "latency_cdf.csv": 294
+    "runs.csv": 60,
+    "configs.csv": 60,
+    "peak_sustainable.csv": 13,
+    "reliability.csv": 13,
+    "recovery.csv": 13,
+    "perftest.csv": 16,
+    "timeseries.csv": 1973,
+    "latency_cdf.csv": 441
   }
 }

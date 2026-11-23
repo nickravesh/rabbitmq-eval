@@ -1,0 +1,16 @@
+[
+  {
+    "run_id": "e6_leader_kill_cluster3__c02_610d947d__r01",
+    "experiment": "e6_leader_kill_cluster3",
+    "config_id": "c02_610d947d",
+    "rep": 1,
+    "order": 1
+  },
+  {
+    "run_id": "e6_leader_kill_cluster3__c01_395d785d__r01",
+    "experiment": "e6_leader_kill_cluster3",
+    "config_id": "c01_395d785d",
+    "rep": 1,
+    "order": 2
+  }
+]
