@@ -75,3 +75,24 @@ def test_p3_skip_to_outage_handling():
     now_3s_10ms = now_3s + 10_000_000
     normal_slots = pacer.due(now_3s_10ms)
     assert len(normal_slots) == 10
+
+
+def test_burst_profile_from_nested_spec_block():
+    """§4.1 nested `burst:` block (W3: base 2000 total, x5 at 30 s into the window for 10 s, 3 producers)."""
+    from rmqbench.spec import BurstSpec, WorkloadSpec
+    from rmqbench.workload.pacing import RateProfile
+
+    wl = WorkloadSpec(producers=3, rate_total=2000, pattern="burst", burst=BurstSpec(factor=5, at_s=30, duration_s=10))
+    p = RateProfile.from_workload(wl, n_producers=3, warmup_s=15)
+    assert abs(p.rate_at(44.9) - 2000 / 3) < 1e-9
+    assert abs(p.rate_at(45.0) - 10000 / 3) < 1e-9
+    assert abs(p.rate_at(54.99) - 10000 / 3) < 1e-9
+    assert abs(p.rate_at(55.0) - 2000 / 3) < 1e-9
+
+
+def test_burst_block_ignored_for_steady_pattern():
+    from rmqbench.spec import BurstSpec, WorkloadSpec
+    from rmqbench.workload.pacing import RateProfile
+
+    wl = WorkloadSpec(producers=1, rate_total=100, pattern="steady", burst=BurstSpec(factor=5, at_s=0, duration_s=10))
+    assert RateProfile.from_workload(wl, n_producers=1, warmup_s=0).rate_at(5) == 100

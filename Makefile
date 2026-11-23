@@ -13,7 +13,7 @@ BENCH   = docker exec -e RMQ_GIT_COMMIT=$(GIT_COMMIT) -e RMQ_GIT_DIRTY=$(GIT_DIR
 HOSTINFO = bash scripts/host_info.sh results/host_info.json
 EXP    ?=
 
-.PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate crosscheck run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe
+.PHONY: init doctor verify-images lock build up-single up-cluster up-single-net up-demo down shell test smoke smoke-cluster check-clock calibrate crosscheck run analyze figures slides demo demo-replay all-experiments archive-raw reproduce-quick reproduce wipe pilot-single
 
 init:
 	cp -n .env.example .env || true
@@ -106,3 +106,11 @@ reproduce-quick:
 
 reproduce:
 	$(MAKE) reproduce-quick calibrate all-experiments analyze figures slides
+
+# Phase 4/5 pilots: 1 rep per configuration into a separate tree (never mixed into results/raw).
+PILOT_SINGLE = experiments/e1_peak_throughput_single.yaml experiments/e2_latency_vs_load_single.yaml experiments/e3_burst_overload_single.yaml experiments/e3_concurrency_single.yaml experiments/e3_disk_alarm_single.yaml
+pilot-single:
+	$(HOSTINFO)
+	$(BENCH) rmqbench run --reps 1 --results-dir results/pilot/raw $(PILOT_SINGLE)
+	$(BENCH) rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
+	$(BENCH) rmqbench figures --processed results/pilot/processed --out results/pilot/figures

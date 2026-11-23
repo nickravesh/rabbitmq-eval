@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from rmqbench.plots.style import CAPTION, LINESTYLES, apply_style, caption, save, series_color
+from rmqbench.plots.style import read_table, CAPTION, LINESTYLES, apply_style, caption, save, series_color
 
 E2_EXPERIMENTS = ["e2_latency_vs_load_single", "e2_latency_vs_load_cluster3"]
 PANELS = [("classic", "single"), ("quorum", "single"), ("quorum", "cluster3")]
@@ -33,8 +33,10 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
     p50 solid, p95 dashed, p99 dotted (median of per-run values), min-max error bars on p99, grey line at
     peak_sustainable, hollow markers for client-limited points."""
     exps = experiments or E2_EXPERIMENTS
-    configs = pd.read_csv(processed / "configs.csv")
-    peaks_df = pd.read_csv(processed / "peak_sustainable.csv") if (processed / "peak_sustainable.csv").exists() \
+    configs = read_table(processed / "configs.csv")
+    if configs.empty:
+        return {"status": "skipped: configs.csv empty"}
+    peaks_df = read_table(processed / "peak_sustainable.csv") if (processed / "peak_sustainable.csv").exists() \
         else pd.DataFrame()
     c = configs[configs["experiment"].isin(exps) & configs["fault_name"].isna() & (configs["tool"] == "harness")]
     c = c[c["n_valid"] > 0]
@@ -96,4 +98,122 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
     note = "; ".join(footnotes) + f". Error bars: p99 min-max over valid reps. Source: {', '.join(exps)}."
     caption(fig, CAPTION, note)
     paths = save(fig, "fig_e2_latency_vs_load", out)
+    return {"status": "ok", "files": [str(p) for p in paths], "experiments": exps}
+
+
+def _e2_configs(processed: Path, exps: list[str]) -> pd.DataFrame:
+    c = read_table(processed / "configs.csv")
+    if c.empty:
+        return c
+    c = c[c["experiment"].isin(exps) & c["fault_name"].isna() & (c["tool"] == "harness") & (c["n_valid"] > 0)]
+    return c.sort_values("rate_total_target")
+
+
+def fig_e2_throughput_vs_offered(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """x = offered, y = consumed (msg/s); diagonal = ideal; one line per series."""
+    exps = experiments or E2_EXPERIMENTS
+    c = _e2_configs(processed, exps)
+    if c.empty:
+        return {"status": f"skipped: no valid steady configs in {exps}"}
+    apply_style()
+    fig, ax = plt.subplots()
+    fig.subplots_adjust(left=0.09, right=0.98, top=0.88, bottom=0.22)
+    top = float(np.nanmax(c["offered_mean_median"].fillna(c["rate_total_target"])))
+    ax.plot([0, top], [0, top], color="#999999", linestyle="--", linewidth=1.5, label="ideal (consumed = offered)")
+    shortfall = []
+    for (qt, topo), g in c.groupby(["queue_type", "topology"]):
+        color = series_color(qt, topo)
+        x = g["offered_mean_median"].fillna(g["rate_total_target"]).to_numpy(float)
+        y = g["consumed_mean_median"].to_numpy(float)
+        hollow = g.get("n_hollow", pd.Series(0, index=g.index)).fillna(0).to_numpy() > 0
+        ax.plot(x, y, "-", color=color, label=f"{qt} - {topo}")
+        ax.scatter(x, y, s=49, facecolors=np.where(hollow, "white", color), edgecolors=color, zorder=3)
+        ax.errorbar(x, y, yerr=[y - g["consumed_mean_min"].to_numpy(float), g["consumed_mean_max"].to_numpy(float) - y],
+                    fmt="none", ecolor=color, capsize=4, elinewidth=1.5)
+        worst = np.nanmin(y / x) if len(x) else np.nan
+        shortfall.append(f"{qt}-{topo} min consumed/offered {worst:.0%}")
+    ax.set_xlabel("offered rate (msg/s)")
+    ax.set_ylabel("consumed rate (msg/s)")
+    ax.legend(frameon=False)
+    fig.suptitle("Throughput vs offered load: " + "; ".join(shortfall), fontsize=15)
+    caption(fig, CAPTION, f"Median of per-run window means; error bars min-max; hollow: client-limited. Source: {', '.join(exps)}.")
+    paths = save(fig, "fig_e2_throughput_vs_offered", out)
+    return {"status": "ok", "files": [str(p) for p in paths], "experiments": exps}
+
+
+def fig_e2_latency_cdf(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """Pooled CDF at the highest rate that is sustainable for all series; log x, tail-stretched y."""
+    exps = experiments or E2_EXPERIMENTS
+    cdf_path = processed / "latency_cdf.csv"
+    if not cdf_path.exists():
+        return {"status": "skipped: latency_cdf.csv missing"}
+    cdf = read_table(cdf_path)
+    if cdf.empty:
+        return {"status": "skipped: latency_cdf.csv has no rows"}
+    cdf = cdf[cdf["experiment"].isin(exps)]
+    c = _e2_configs(processed, exps)
+    if cdf.empty or c.empty:
+        return {"status": f"skipped: no pooled samples for {exps}"}
+    ok = c[c["sustainable_config"] == True]  # noqa: E712
+    series = c.groupby(["queue_type", "topology"]).size().index.tolist()
+    common = None
+    for s in series:
+        rates = set(ok[(ok.queue_type == s[0]) & (ok.topology == s[1])]["rate_total_target"])
+        common = rates if common is None else common & rates
+    rate = max(common) if common else float(c["rate_total_target"].min())
+    apply_style()
+    fig, ax = plt.subplots()
+    fig.subplots_adjust(left=0.1, right=0.98, top=0.88, bottom=0.22)
+    p99s = []
+    for qt, topo in series:
+        cfg = c[(c.queue_type == qt) & (c.topology == topo) & (c.rate_total_target == rate)]
+        if cfg.empty:
+            continue
+        pts = cdf[cdf["config_id"].isin(cfg["config_id"]) & cdf["experiment"].isin(cfg["experiment"])]
+        pts = pts.sort_values("percentile")
+        y = 1 - pts["percentile"] / 100.0
+        ax.plot(pts["latency_ms"], y.clip(lower=1e-5), "-o", color=series_color(qt, topo), markersize=5,
+                label=f"{qt} - {topo} (n = {int(pts['n'].iloc[0]):,}, {int(pts['n_reps'].iloc[0])} reps pooled)")
+        p = pts[pts["percentile"] == 99]
+        if not p.empty:
+            p99s.append(f"{qt}-{topo} p99 {float(p['latency_ms'].iloc[0]):.1f} ms")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.invert_yaxis()
+    ticks = [1, 0.5, 0.1, 0.01, 0.001, 0.0001]
+    ax.set_yticks(ticks, ["0", "50 %", "90 %", "99 %", "99.9 %", "99.99 %"])
+    ax.set_ylabel("fraction of messages <= x")
+    ax.set_xlabel("end-to-end latency (ms, log)")
+    ax.legend(frameon=False, fontsize=12)
+    fig.suptitle(f"Latency distribution at {rate:,.0f} msg/s (pooled): " + "; ".join(p99s), fontsize=15)
+    caption(fig, CAPTION, "Pooled raw samples of all valid reps; nearest-rank values at the §5.2 percentile list.")
+    paths = save(fig, "fig_e2_latency_cdf", out)
+    return {"status": "ok", "files": [str(p) for p in paths], "experiments": exps}
+
+
+def fig_e2_resources(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """Broker CPU % (left) and broker memory MiB (right, dashed) vs offered rate, per series."""
+    exps = experiments or E2_EXPERIMENTS
+    c = _e2_configs(processed, exps)
+    if c.empty or c["broker_cpu_pct_mean_median"].isna().all():
+        return {"status": f"skipped: no resource data in {exps}"}
+    apply_style()
+    fig, ax = plt.subplots()
+    fig.subplots_adjust(left=0.09, right=0.9, top=0.88, bottom=0.22)
+    ax2 = ax.twinx()
+    for (qt, topo), g in c.groupby(["queue_type", "topology"]):
+        color = series_color(qt, topo)
+        x = g["offered_mean_median"].fillna(g["rate_total_target"])
+        ax.plot(x, g["broker_cpu_pct_mean_median"], "-o", color=color, label=f"{qt} - {topo} CPU")
+        ax2.plot(x, g["broker_mem_peak_mib_median"], "--s", color=color, label=f"{qt} - {topo} memory")
+    ax.set_xlabel("offered rate (msg/s)")
+    ax.set_ylabel("broker CPU % (median; 100 % = 1 core)")
+    ax2.set_ylabel("broker memory peak (MiB, dashed)")
+    ax2.grid(False)
+    ax.legend(loc="upper left", frameon=False, fontsize=12)
+    top = c.loc[c["rate_total_target"].idxmax()]
+    fig.suptitle(f"Broker cost: {top['broker_cpu_pct_mean_median']:.0f} % CPU at {top['rate_total_target']:,.0f} msg/s "
+                 f"({top['queue_type']}-{top['topology']})", fontsize=15)
+    caption(fig, CAPTION, "Cluster: CPU and memory summed over the three nodes.")
+    paths = save(fig, "fig_e2_resources", out)
     return {"status": "ok", "files": [str(p) for p in paths], "experiments": exps}

@@ -1,0 +1,32 @@
+name: e3_burst_overload_single
+description: "E3 / W3 burst (2000 msg/s, x5 for 10 s at 30 s into a 70-s window) and W4 sustained overload (3000 msg/s offered vs 1000 msg/s consumer capacity) by queue type"
+tool: harness
+topology: single
+core: true
+reps: 5
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload:
+  producers: 3
+  consumers: 3
+  rate_total: 2000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+phases: { warmup_s: 15, duration_s: 60, drain_timeout_s: 60 }
+grid:
+  "queue.type": [classic, quorum]
+  variant:
+    - name: burst
+      workload: { pattern: burst, burst: { factor: 5, at_s: 30, duration_s: 10 } }
+      phases: { duration_s: 70 }
+    - name: overload
+      # capacity = consumers x prefetch / service time = 2 x 50 / 0.1 s = 1000 msg/s (§4.2 W4, §9 #30)
+      workload: { rate_total: 3000, consumers: 2, prefetch: 50, processing_ms: 100 }
+      phases: { duration_s: 60, drain_timeout_s: 120 }
+label: "{variant.name}-{queue.type}"

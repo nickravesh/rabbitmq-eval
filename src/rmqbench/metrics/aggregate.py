@@ -41,6 +41,7 @@ RUNS_COLUMNS = [
 ]
 # Extra columns kept for traceability (not part of the §6.2 list).
 EXTRA_COLUMNS = ["series_label", "unexpected", "never_recovered", "consume_never_resumed", "outage_censored_s",
+                 "outage_start_s", "outage_end_s",
                  "n_latency", "recv_rate_mean", "perftest_lat_median_us", "git_commit", "docker_vm_ncpu",
                  "docker_vm_mem_bytes", "run_dir", "error"]
 
@@ -124,7 +125,7 @@ def _resources(run: RunData) -> dict[str, Any]:
     return out
 
 
-def run_row(run_dir: Path) -> dict[str, Any]:
+def run_row(run_dir: Path, collector: "SeriesCollector | None" = None) -> dict[str, Any]:
     """One runs.csv row (every §6.2 column) for a run directory."""
     from rmqbench.metrics.flags import is_valid, run_flags
     from rmqbench.metrics.latency import latency_stats
@@ -163,6 +164,8 @@ def run_row(run_dir: Path) -> dict[str, Any]:
         "confirm_p99_ms": lat["confirm_p99"], "n_latency": lat["n"],
     })
     rec = compute_recovery(run)
+    if collector is not None:
+        collector.add(run, row, rec)
     if rec is None:
         row.update(steady_throughput(run))
         row.pop("consumed_all_mean", None)
@@ -170,7 +173,8 @@ def run_row(run_dir: Path) -> dict[str, Any]:
     else:
         for k in ("outage_s", "consume_stall_s", "t_publish_resumed_s", "t_consume_resumed_s", "t_recovered_s",
                   "t_drained_s", "client_reconnect_s", "fault_invisible", "never_resumed", "no_dip",
-                  "no_backlog", "never_recovered", "consume_never_resumed", "outage_censored_s"):
+                  "no_backlog", "never_recovered", "consume_never_resumed", "outage_censored_s",
+                  "outage_start_s", "outage_end_s"):
             row[k] = rec.get(k)
     row.update(_resources(run))
     return row
@@ -201,7 +205,7 @@ def _perftest_row(run: RunData, run_dir: Path, row: dict[str, Any], flags: list[
     return row
 
 
-def build_runs_table(raw_root: Path | str) -> pd.DataFrame:
+def build_runs_table(raw_root: Path | str, collector: "SeriesCollector | None" = None) -> pd.DataFrame:
     """Every run directory under raw_root (``<exp>/<config>/rep<k>/run_complete.json``) -> runs.csv rows.
 
     Directories renamed ``*.failed-<n>`` by --retry-failed are history and are not analysed.
@@ -213,7 +217,7 @@ def build_runs_table(raw_root: Path | str) -> pd.DataFrame:
         if ".failed-" in run_dir.name:
             continue
         try:
-            rows.append(run_row(run_dir))
+            rows.append(run_row(run_dir, collector))
         except Exception as e:  # analysis error: keep the row, mark it, never drop it silently
             r = {c: None for c in RUNS_COLUMNS + EXTRA_COLUMNS}
             r.update({"run_id": run_dir.name, "run_dir": str(run_dir), "status": "analysis_error",
@@ -316,6 +320,7 @@ def perftest_table(runs: pd.DataFrame) -> pd.DataFrame:
             "topology": g["topology"].iloc[0], "recv_rate_median": rate[0], "recv_rate_min": rate[1],
             "recv_rate_max": rate[2], "mb_s_median": _agg(g["consumed_mb_s"])[0],
             "lat_median_us_median": _agg(g["perftest_lat_median_us"])[0], "n_reps": int(len(g)),
+            "mb_s_min": _agg(g["consumed_mb_s"])[1], "mb_s_max": _agg(g["consumed_mb_s"])[2],
         })
     return pd.DataFrame(rows)
 
@@ -362,7 +367,8 @@ def analyze(raw_root: Path | str = "results/raw", out_dir: Path | str = "results
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    runs = build_runs_table(raw_root)
+    collector = SeriesCollector()
+    runs = build_runs_table(raw_root, collector)
     configs = aggregate_configs(runs)
     steady = configs[configs["fault_name"].isna() & (configs["tool"] == "harness")] if not configs.empty else configs
     if not steady.empty and "sustainable_config" in steady:
@@ -375,6 +381,8 @@ def analyze(raw_root: Path | str = "results/raw", out_dir: Path | str = "results
         "reliability.csv": reliability_table(runs),
         "recovery.csv": recovery_table(runs),
         "perftest.csv": perftest_table(runs),
+        "timeseries.csv": collector.timeseries(),
+        "latency_cdf.csv": collector.cdf(),
     }
     for name, df in tables.items():
         df.to_csv(out / name, index=False)
@@ -392,3 +400,99 @@ def _json_default(o: Any) -> Any:
     if isinstance(o, (np.bool_,)):
         return bool(o)
     return str(o)
+
+
+# ----------------------------------------------------------------------------- per-second series & pooled CDFs
+
+TS_COLUMNS = ["run_id", "experiment", "config_id", "label", "rep", "queue_type", "topology", "valid", "second",
+              "t_rel_fault_s", "t_rel_burst_s", "offered", "published", "consumed", "consumed_all", "depth", "p99_ms",
+              "n_lat"]
+CDF_EXPERIMENT_PREFIXES = ("e2_",)
+
+
+def needs_timeseries(cfg: dict[str, Any]) -> bool:
+    """Burst / overload / fault runs: their figures are time series (§6.4)."""
+    wl = cfg.get("workload") or {}
+    return bool(cfg.get("fault")) or wl.get("pattern") in ("burst", "ramp") or float(wl.get("processing_ms") or 0) > 0
+
+
+def run_timeseries(run: RunData) -> pd.DataFrame:
+    """Per 1-s bin: offered/published/consumed/consumed_all, median depth, nearest-rank p99 of the
+    end-to-end latency of first deliveries received in the bin (null when n < 100)."""
+    from rmqbench.metrics.latency import percentile_nearest_rank
+    from rmqbench.metrics.load import NS, first_deliveries, queue_depth, run_times
+    from rmqbench.metrics.throughput import bin_rates
+
+    t = run_times(run)
+    b = bin_rates(run).reset_index()
+    d = queue_depth(run)
+    if not d.empty:
+        d = d.assign(second=(d["t_ns"] - t.t0) // NS)
+        b = b.merge(d.groupby("second")["depth"].median().reset_index(), on="second", how="left")
+    else:
+        b["depth"] = np.nan
+    fd = first_deliveries(run.deliv)
+    if not fd.empty:
+        lat = pd.DataFrame({"second": (fd["t_recv_ns"].to_numpy(np.int64) - t.t0) // NS,
+                            "lat": (fd["t_recv_ns"].to_numpy(np.int64) - fd["t_send_ns"].to_numpy(np.int64)) / 1e6})
+        g = lat.groupby("second")["lat"]
+        p99 = g.apply(lambda v: percentile_nearest_rank(v.to_numpy(), 99)).rename("p99_ms")
+        b = b.merge(p99.reset_index(), on="second", how="left").merge(g.size().rename("n_lat").reset_index(),
+                                                                       on="second", how="left")
+    else:
+        b["p99_ms"], b["n_lat"] = np.nan, 0
+    b["t_rel_fault_s"] = b["second"] - t.rel(t.t_f) if t.t_f is not None else np.nan
+    wl = config_of(run).get("workload") or {}
+    burst = wl.get("burst") or {}
+    if wl.get("pattern") == "burst" and burst:
+        b["t_rel_burst_s"] = b["second"] - (t.warmup_s + float(burst.get("at_s", 0)))
+    else:
+        b["t_rel_burst_s"] = np.nan
+    return b
+
+
+class SeriesCollector:
+    """Gathers per-second series and pooled latency samples while `analyze` walks the runs."""
+
+    def __init__(self) -> None:
+        self._ts: list[pd.DataFrame] = []
+        self._samples: dict[tuple[str, str], list[np.ndarray]] = {}
+        self._meta: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def add(self, run: RunData, row: dict[str, Any], rec: dict[str, Any] | None) -> None:
+        from rmqbench.metrics.latency import window_latencies
+
+        cfg = config_of(run)
+        valid = bool(row.get("valid"))
+        if needs_timeseries(cfg):
+            ts = run_timeseries(run)
+            for k in ("run_id", "experiment", "config_id", "label", "rep", "queue_type", "topology"):
+                ts[k] = row.get(k)
+            ts["valid"] = valid
+            self._ts.append(ts.reindex(columns=TS_COLUMNS))
+        exp = str(row.get("experiment") or "")
+        if valid and exp.startswith(CDF_EXPERIMENT_PREFIXES) and rec is None:
+            key = (exp, str(row.get("config_id")))
+            self._samples.setdefault(key, []).append(window_latencies(run)["lat_e2e_ms"].to_numpy(np.float64))
+            self._meta[key] = {k: row.get(k) for k in ("label", "queue_type", "topology", "series_label",
+                                                        "rate_total_target")}
+
+    def timeseries(self) -> pd.DataFrame:
+        return pd.concat(self._ts, ignore_index=True) if self._ts else pd.DataFrame(columns=TS_COLUMNS)
+
+    def cdf(self) -> pd.DataFrame:
+        """Pooled raw samples of all valid reps of a configuration at the §5.2 percentile list."""
+        from rmqbench.metrics.latency import CDF_PERCENTILES, percentile_nearest_rank
+
+        rows = []
+        for (exp, cid), parts in sorted(self._samples.items()):
+            pooled = np.concatenate(parts) if parts else np.array([])
+            for p in CDF_PERCENTILES:
+                if pooled.size == 0:
+                    break
+                v = float(pooled.min()) if p == 0 else percentile_nearest_rank(pooled, p)
+                if v is not None:
+                    rows.append({"experiment": exp, "config_id": cid, **self._meta[(exp, cid)],
+                                 "n_reps": len(parts), "n": int(pooled.size), "percentile": float(p),
+                                 "latency_ms": v})
+        return pd.DataFrame(rows)

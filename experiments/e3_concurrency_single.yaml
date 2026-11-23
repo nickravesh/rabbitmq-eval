@@ -1,0 +1,28 @@
+name: e3_concurrency_single
+description: "E3 / W5: concurrency shape (1P/1C, 4P/4C, 4P/1C fan-in) at 2000 msg/s, 1 KB, by queue type"
+tool: harness
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload:
+  producers: 1
+  consumers: 1
+  rate_total: 2000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+phases: { warmup_s: 15, duration_s: 60, drain_timeout_s: 60 }
+grid:
+  "queue.type": [classic, quorum]
+  variant:
+    - { name: 1P1C, workload: { producers: 1, consumers: 1 } }
+    - { name: 4P4C, workload: { producers: 4, consumers: 4 } }
+    - { name: 4P1C, workload: { producers: 4, consumers: 1 } }
+label: "{variant.name}-{queue.type}"

@@ -9,13 +9,22 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from rmqbench.plots import fig_e2
+from rmqbench.plots import fig_e1, fig_e2, fig_e3, fig_fault
 
 FigureFn = Callable[..., dict[str, Any]]
 
 # Figures are added here as their experiments are built (Phase 4: E1-E3, Phase 5: fault figures).
 FIGURE_REGISTRY: dict[str, tuple[FigureFn, list[str]]] = {
+    "fig_e1_peak_throughput_by_size": (fig_e1.fig_e1_peak_throughput_by_size, fig_e1.SOURCES),
+    "fig_e1_cluster_vs_single": (fig_e1.fig_e1_cluster_vs_single, fig_e1.SOURCES),
     "fig_e2_latency_vs_load": (fig_e2.fig_e2_latency_vs_load, fig_e2.SOURCES),
+    "fig_e2_throughput_vs_offered": (fig_e2.fig_e2_throughput_vs_offered, ["configs.csv"]),
+    "fig_e2_latency_cdf": (fig_e2.fig_e2_latency_cdf, ["latency_cdf.csv", "configs.csv"]),
+    "fig_e2_resources": (fig_e2.fig_e2_resources, ["configs.csv"]),
+    "fig_e3_burst_timeseries": (fig_e3.fig_e3_burst_timeseries, ["timeseries.csv", "runs.csv"]),
+    "fig_e3_overload_timeseries": (fig_e3.fig_e3_overload_timeseries, ["timeseries.csv", "runs.csv"]),
+    "fig_e3_concurrency": (fig_e3.fig_e3_concurrency, ["configs.csv"]),
+    "fig_e3_disk_alarm_timeline": (fig_fault.fig_e3_disk_alarm_timeline, fig_fault.SOURCES),
 }
 
 

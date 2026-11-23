@@ -1,0 +1,18 @@
+name: e1_peak_throughput_single
+description: "E1 / W2: peak throughput by message size and queue type (PerfTest 2P/2C unthrottled, single node)"
+tool: perftest
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload: { rate_total: 1, size_bytes: 1024, confirms: true, persistent: true }   # rate_total unused by PerfTest (unthrottled)
+phases: { warmup_s: 15, drain_timeout_s: 60 }
+perftest: { producers: 2, consumers: 2, confirm_pending: 500, prefetch: 200, ack: manual, time_s: 75, extra_args: [] }
+grid:
+  "queue.type": [classic, quorum]
+  "workload.persistent": [true, false]
+  "workload.size_bytes": [128, 1024, 16384, 131072]
+exclude: [ { "queue.type": quorum, "workload.persistent": false } ]
+label: "{queue.type}-{workload.persistent}-{workload.size_bytes}"

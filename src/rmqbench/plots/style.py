@@ -75,3 +75,16 @@ def save(fig: plt.Figure, name: str, out_dir: Path | str = "results/figures") ->
     fig.savefig(paths[1])
     plt.close(fig)
     return paths
+
+
+def read_table(path: Path | str):
+    """A processed table, or an empty DataFrame when the file is missing or has no rows yet."""
+    import pandas as pd
+
+    p = Path(path)
+    if not p.exists() or p.stat().st_size == 0:
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(p)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()

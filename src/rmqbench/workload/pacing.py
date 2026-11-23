@@ -45,11 +45,16 @@ class RateProfile:
         num_prod = max(1, num_prod)
 
         base_rate = float(data.get("rate_total", 1000.0)) / num_prod
-        burst_factor = float(data.get("burst_factor", 1.0) or 1.0)
-        burst_at_s = float(data.get("burst_at_s", 0.0) or 0.0)
-        burst_duration_s = float(data.get("burst_duration_s", 0.0) or 0.0)
+        pattern = data.get("pattern")
+        # §4.1: nested `burst: {factor, at_s, duration_s}`; flat burst_* keys are accepted as a fallback.
+        burst = data.get("burst") or {}
+        burst_factor = float(burst.get("factor") or data.get("burst_factor") or 1.0)
+        burst_at_s = float(burst.get("at_s") or data.get("burst_at_s") or 0.0)
+        burst_duration_s = float(burst.get("duration_s") or data.get("burst_duration_s") or 0.0)
+        if pattern is not None and pattern != "burst":
+            burst_factor, burst_duration_s = 1.0, 0.0
 
-        ramp_data = data.get("ramp") or {}
+        ramp_data = (data.get("ramp") or {}) if pattern in (None, "ramp") else {}
         ramp_from = ramp_data.get("from_rate")
         ramp_to = ramp_data.get("to_rate")
         ramp_dur = ramp_data.get("duration_s")

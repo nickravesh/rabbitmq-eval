@@ -9,3 +9,4 @@ slides/deck.pdf
 .venv/
 .DS_Store
 results/host_info.json
+results/pilot/raw/

@@ -1,0 +1,25 @@
+name: e2_latency_vs_load_cluster3
+description: "E2 / W1: latency vs offered load for a quorum queue replicated on 3 nodes (leader rabbit3; producers on rabbit1, consumers on rabbit2)"
+tool: harness
+topology: cluster3
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: quorum, count: 1, home_node: rabbit3 }
+workload:
+  producers: 3
+  consumers: 3
+  rate_total: 500
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+  client_nodes: { producers: [rabbit1, rabbit2, rabbit3], consumers: [rabbit2, rabbit3, rabbit1] }
+phases: { warmup_s: 15, duration_s: 60, drain_timeout_s: 60 }
+grid:
+  "workload.rate_total": [500, 1000, 2000, 3000, 4000, 6000, 8000]
+label: "quorum-cluster3-{workload.rate_total}"

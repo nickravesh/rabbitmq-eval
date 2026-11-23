@@ -1,0 +1,15 @@
+name: e1_peak_throughput_cluster3
+description: "E1 / W2: peak throughput of a replicated quorum queue on the 3-node cluster by message size (PerfTest 2P/2C unthrottled)"
+tool: perftest
+topology: cluster3
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: quorum, count: 1, home_node: rabbit3 }
+workload: { rate_total: 1, size_bytes: 1024, confirms: true, persistent: true }
+phases: { warmup_s: 15, drain_timeout_s: 60 }
+perftest: { producers: 2, consumers: 2, confirm_pending: 500, prefetch: 200, ack: manual, time_s: 75, extra_args: [] }
+grid:
+  "workload.size_bytes": [128, 1024, 16384, 131072]
+label: "quorum-cluster3-{workload.size_bytes}"

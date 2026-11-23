@@ -1,0 +1,25 @@
+name: e2_latency_vs_load_single
+description: "E2 / W1: latency vs offered load, 3P/3C, 1 KB, confirms on, persistent, prefetch 100, manual ack (single node)"
+tool: harness
+topology: single
+core: true
+reps: 3
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload:
+  producers: 3
+  consumers: 3
+  rate_total: 500
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+phases: { warmup_s: 15, duration_s: 60, drain_timeout_s: 60 }
+grid:
+  "queue.type": [classic, quorum]
+  "workload.rate_total": [500, 1000, 2000, 3000, 4000, 6000, 8000]
+label: "{queue.type}-{workload.rate_total}"

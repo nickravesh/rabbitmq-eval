@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-11-22T22:32:30Z",
-  "git_commit": "97067ae65ea725a7c99484db638e35d35dcc9567",
+  "generated_utc": "2026-11-23T09:16:45Z",
+  "git_commit": null,
   "n_runs": 44,
   "experiments": {
     "calibrate_single": {
@@ -141,6 +141,8 @@
     "peak_sustainable.csv": 5,
     "reliability.csv": 1,
     "recovery.csv": 1,
-    "perftest.csv": 3
+    "perftest.csv": 3,
+    "timeseries.csv": 35,
+    "latency_cdf.csv": 0
   }
 }

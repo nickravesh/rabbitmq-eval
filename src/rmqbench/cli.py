@@ -119,6 +119,7 @@ def run(
     retry_failed: bool = typer.Option(False, "--retry-failed", help="Retry failed runs"),
     note: str = typer.Option("", "--note", help="Diagnosis note required when retrying failed runs"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Print plan and ETA without running"),
+    results_dir: str = typer.Option("results/raw", "--results-dir", help="Raw results root (pilots: results/pilot/raw)"),
 ) -> None:
     """Execute benchmark runs per spec."""
     from rmqbench.runner import run_batch
@@ -132,6 +133,7 @@ def run(
         summary = run_batch(
             specs=paths,
             reps=reps,
+            results_dir=results_dir,
             retry_failed=retry_failed,
             note=note,
             only=only,

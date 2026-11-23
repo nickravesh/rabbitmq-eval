@@ -1,2 +1,11 @@
 figure,status,files,source_tables,experiments,generated_utc,git_commit
-fig_e2_latency_vs_load,ok,results/figures/fig_e2_latency_vs_load.png;results/figures/fig_e2_latency_vs_load.svg,configs.csv;peak_sustainable.csv,calibrate_single,2026-11-22T22:32:34Z,97067ae65ea725a7c99484db638e35d35dcc9567
+fig_e1_peak_throughput_by_size,skipped: no PerfTest rows for ['e1_peak_throughput_single'],,perftest.csv,,2026-11-23T09:17:04Z,
+fig_e1_cluster_vs_single,skipped: needs quorum PerfTest rows for single and cluster3,,perftest.csv,,2026-11-23T09:17:04Z,
+fig_e2_latency_vs_load,"skipped: no valid steady configs in ['e2_latency_vs_load_single', 'e2_latency_vs_load_cluster3']",,configs.csv;peak_sustainable.csv,,2026-11-23T09:17:04Z,
+fig_e2_throughput_vs_offered,"skipped: no valid steady configs in ['e2_latency_vs_load_single', 'e2_latency_vs_load_cluster3']",,configs.csv,,2026-11-23T09:17:04Z,
+fig_e2_latency_cdf,skipped: latency_cdf.csv has no rows,,latency_cdf.csv;configs.csv,,2026-11-23T09:17:04Z,
+fig_e2_resources,"skipped: no resource data in ['e2_latency_vs_load_single', 'e2_latency_vs_load_cluster3']",,configs.csv,,2026-11-23T09:17:04Z,
+fig_e3_burst_timeseries,skipped: no burst runs in ['e3_burst_overload_single'],,timeseries.csv;runs.csv,,2026-11-23T09:17:04Z,
+fig_e3_overload_timeseries,skipped: no overload runs in ['e3_burst_overload_single'],,timeseries.csv;runs.csv,,2026-11-23T09:17:04Z,
+fig_e3_concurrency,skipped: no valid configs in ['e3_concurrency_single'],,configs.csv,,2026-11-23T09:17:04Z,
+fig_e3_disk_alarm_timeline,skipped: no runs for e3_disk_alarm_single/classic-disk-alarm,,timeseries.csv;runs.csv,,2026-11-23T09:17:04Z,
