@@ -12,6 +12,7 @@ from rmqbench.metrics.load import (
     OUTCOME_ACKED,
     OUTCOME_NACKED,
     OUTCOME_RETURNED,
+    OUTCOME_UNCONFIRMED,
     OUTCOME_UNKNOWN,
     first_deliveries,
     queue_depth,
@@ -100,8 +101,15 @@ def compute_recovery(run: RunData) -> dict[str, Any] | None:
     G = gap_threshold_ns(confirms, p_start, t_f)
     rec["G_s"] = G / NS
 
+    # Confirms off: R1 is defined on confirm times, so it does not apply (DEV-014). The fields stay
+    # null (not "never resumed"); client_reconnect_s and R2-R4 still describe the fault.
+    r1_applicable = not (acked.empty and bool((pub["outcome"] == OUTCOME_UNCONFIRMED).any()))
+    rec["r1_applicable"] = r1_applicable
     candidates: list[int] = []
-    if not ev.empty:
+    if not r1_applicable:
+        rec["fault_invisible"] = None
+        rec["never_resumed"] = None
+    elif not ev.empty:
         lost_ev = ev[(ev["event"] == "connection_lost") & (ev["t_ns"] >= t_f)]
         if not lost_ev.empty:
             candidates.append(int(lost_ev["t_ns"].min()))
@@ -110,10 +118,12 @@ def compute_recovery(run: RunData) -> dict[str, Any] | None:
         candidates.append(int(bad["t_send_ns"].min()))
     first_failure = min(candidates) if candidates else None
 
-    gap = largest_gap(confirms, t_stop, t_f, G)
+    gap = largest_gap(confirms, t_stop, t_f, G) if r1_applicable else None
     gap_start = gap[0] if gap else None
     starts = [x for x in (first_failure, gap_start) if x is not None]
-    if not starts:
+    if not r1_applicable:
+        pass
+    elif not starts:
         rec["fault_invisible"] = True
         rec["outage_s"] = 0.0
     else:

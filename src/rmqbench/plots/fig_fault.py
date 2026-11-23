@@ -35,7 +35,7 @@ def fault_timeline(processed: Path, out: Path, experiment: str, label: str, name
     rep = r[r["run_id"] == rep_id].iloc[0] if rep_id else None
     apply_style()
     fig, (a1, a2) = plt.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [2, 1]})
-    fig.subplots_adjust(left=0.08, right=0.72, top=0.88, bottom=0.2, hspace=0.08)
+    fig.subplots_adjust(left=0.08, right=0.72, top=0.86, bottom=0.2, hspace=0.08)
     for run_id, g in ts.groupby("run_id"):
         g = g.sort_values("t_rel_fault_s")
         bold = run_id == rep_id
@@ -68,8 +68,11 @@ def fault_timeline(processed: Path, out: Path, experiment: str, label: str, name
         outage = _num(rep.get("outage_s"))
         dr_txt = "n/a" if dr is None else f"{dr:.4f}"
         outage_txt = "n/a" if outage is None else f"{outage:.2f} s"
-        box = (f"representative rep\nlost: {rep.get('lost')}\nunknown: {rep.get('unknown')}\n"
-               f"duplicates: {rep.get('duplicates')}\ndelivery ratio: {dr_txt}\noutage: {outage_txt}")
+        confirms_on = _truthy(rep.get("confirms", True))
+        lost_line = (f"lost: {_fmt(rep.get('lost'))}" if confirms_on
+                     else f"undelivered: {_fmt(rep.get('lost_unconfirmed_mode'))}\n  (no confirms)")
+        box = (f"representative rep\n{lost_line}\nunknown: {_fmt(rep.get('unknown'))}\n"
+               f"duplicates: {_fmt(rep.get('duplicates'))}\ndelivery ratio: {dr_txt}\noutage: {outage_txt}")
         fig.text(0.74, 0.30, box, fontsize=11, va="center", family="monospace",
                  bbox={"facecolor": "white", "edgecolor": "#999999"})
     handles = [plt.Line2D([], [], color=PALETTE["published"], label="published (confirmed)"),
@@ -83,9 +86,13 @@ def fault_timeline(processed: Path, out: Path, experiment: str, label: str, name
     a2.set_xlabel("seconds relative to the fault")
     n_valid = int(r["valid"].fillna(False).astype(bool).sum())
     title = title_prefix
-    if rep is not None and _num(rep.get("outage_s")) is not None:
-        title += f": clients saw a {float(rep['outage_s']):.1f}-s outage (representative rep)"
-    fig.suptitle(title, fontsize=16)
+    if rep is not None and _truthy(rep.get("fault_invisible")):
+        title += "\npublishers never noticed the fault"
+    elif rep is not None and _num(rep.get("outage_s")) is not None:
+        title += f"\nclients saw a {float(rep['outage_s']):.1f}-s publish outage"
+    elif rep is not None and _num(rep.get("client_reconnect_s")) is not None:
+        title += f"\nclients reconnected after {float(rep['client_reconnect_s']):.1f} s (no confirms: outage not measurable)"
+    fig.suptitle(title, fontsize=15)
     caption(fig, CAPTION, f"{experiment} / {label}: {n_valid} valid reps; bold = representative rep {rep_id} "
             "(median t_drained). Lines show that rep's recovery moments.")
     paths = save(fig, name, out)
@@ -167,41 +174,44 @@ _BOX = [("outage_s", "client-visible outage (s)", ("never_resumed",)),
 
 
 def fig_recovery_boxplots(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
-    """Three panels (outage, recovered, drained); x = fault configuration; box + points; censored
-    reps (`never_*`) drawn as triangles at the top of the panel."""
+    """Three panels (outage, recovered, drained) sharing the y axis = fault configuration; box + points;
+    censored reps (`never_*`) drawn as triangles at the right edge; "n/a" where a metric does not apply
+    (outage without confirms, DEV-014)."""
     runs = _fault_frame(processed, "runs.csv", experiments)
     if runs.empty:
         return {"status": "skipped: no fault runs"}
     runs = runs[runs["valid"].fillna(False).astype(bool)].copy()
     if runs.empty:
         return {"status": "skipped: no valid fault runs"}
-    runs["cfg"] = [config_name(r) for _, r in runs.iterrows()]
-    order = sorted(runs["cfg"].unique(), key=lambda c: (FAULT_EXPERIMENTS.index(
-        runs[runs["cfg"] == c]["experiment"].iloc[0]) if runs[runs["cfg"] == c]["experiment"].iloc[0]
-        in FAULT_EXPERIMENTS else 99, c))
+    runs["cfg"] = [config_name(r, multiline=False) for _, r in runs.iterrows()]
+    runs["_o"] = runs["experiment"].map(lambda e: FAULT_EXPERIMENTS.index(e) if e in FAULT_EXPERIMENTS else 99)
+    order = list(runs.sort_values(["_o", "cfg"])["cfg"].drop_duplicates())[::-1]  # first config on top
     apply_style()
-    fig, axes = plt.subplots(1, 3, sharey=False)
-    fig.subplots_adjust(left=0.06, right=0.99, top=0.86, bottom=0.36, wspace=0.25)
+    fig, axes = plt.subplots(1, 3, sharey=True)
+    fig.subplots_adjust(left=0.30, right=0.98, top=0.86, bottom=0.17, wspace=0.12)
     colors = [series_color_for(runs[runs["cfg"] == c].iloc[0]) for c in order]
     for ax, (metric, ttl, never_cols) in zip(axes, _BOX):
         data = [runs[runs["cfg"] == c][metric].dropna().astype(float).tolist() for c in order]
         top = max([max(d) for d in data if d] + [1.0]) * 1.15
         ax.boxplot([d if d else [float("nan")] for d in data], positions=range(len(order)), widths=0.5,
-                   showfliers=False, medianprops={"color": "black"})
+                   orientation="horizontal", showfliers=False, medianprops={"color": "black"})
         for i, (c, d) in enumerate(zip(order, data)):
-            ax.scatter([i] * len(d), d, color=colors[i], zorder=3, s=40)
+            ax.scatter(d, [i] * len(d), color=colors[i], zorder=3, s=40)
             g = runs[runs["cfg"] == c]
             n_never = int(sum(any(_truthy(row.get(nc)) for nc in never_cols) for _, row in g.iterrows()))
             if metric == "t_drained_s":  # null without no_backlog = never drained
                 n_never = int((g["t_drained_s"].isna() & ~g["no_backlog"].map(_truthy)).sum())
             if n_never:
-                ax.scatter([i] * n_never, [top] * n_never, marker="^", color=colors[i], s=80, zorder=4,
+                ax.scatter([top] * n_never, [i] * n_never, marker=">", color=colors[i], s=80, zorder=4,
                            edgecolors="black")
-        ax.set_ylim(0, top * 1.08)
-        ax.set_title(ttl, fontsize=14)
-        ax.set_xticks(range(len(order)))
-        ax.set_xticklabels(order, rotation=90, fontsize=9)
-    fig.suptitle("Recovery after each fault (▲ = never within the run)", fontsize=16)
+            if metric == "outage_s" and not d and not n_never:
+                ax.text(top * 0.02, i, "n/a (no confirms)", va="center", fontsize=9, color="#555555")
+        ax.set_xlim(0, top * 1.08)
+        ax.set_title(ttl, fontsize=13)
+        ax.set_xlabel("seconds after the fault", fontsize=12)
+    axes[0].set_yticks(range(len(order)))
+    axes[0].set_yticklabels(order, fontsize=10)
+    fig.suptitle("Recovery after each fault (► = never within the run)", fontsize=16)
     caption(fig, CAPTION, "Valid reps per fault configuration; box = median and quartiles, dots = reps. "
             "Recovery metrics as defined in §5.5, relative to the fault instant.")
     paths = save(fig, "fig_recovery_boxplots", out)
@@ -238,7 +248,7 @@ def fig_reliability_table(processed: Path, out: Path, experiments: list[str] | N
                       _fmt(r.get("sent_median")), _fmt(r.get("acked_median")) if confirms else "(no confirms)",
                       lost_txt, _fmt(r.get("unknown_delivered_median")), _fmt(r.get("unknown_undelivered_median")),
                       _fmt(r.get("duplicates_median")), _fmt(r.get("delivery_ratio_median"), 4)])
-        shade.append(lost is not None and not pd.isna(lost) and float(lost) > 0)
+        shade.append(confirms and lost is not None and not pd.isna(lost) and float(lost) > 0)
     apply_style()
     fig, ax = plt.subplots()
     fig.subplots_adjust(left=0.02, right=0.98, top=0.88, bottom=0.16)
@@ -260,7 +270,7 @@ def fig_reliability_table(processed: Path, out: Path, experiments: list[str] | N
             cell.PAD = 0.02
     fig.suptitle("Delivery reliability by fault configuration (median over reps)", fontsize=16)
     caption(fig, CAPTION, "lost = confirmed but never delivered (judged after the drain); unknown = no confirm "
-            "before the connection died (never counted as lost); * = confirms off: undelivered, not 'lost'. "
-            "Red = lost > 0.")
+            "before the connection died (never counted as lost); * = confirms off: undelivered (the producer "
+            "cannot know), not 'lost'. Red = lost > 0.")
     paths = save(fig, "fig_reliability_table", out)
     return {"status": "ok", "files": [str(p) for p in paths], "experiments": sorted(rel["experiment"].unique())}

@@ -9,7 +9,7 @@ import numpy as np
 
 from tests.fixtures.synthetic_run_builder import (
     OUTCOME_ACKED,
-    OUTCOME_UNKNOWN,
+    OUTCOME_UNCONFIRMED, OUTCOME_UNKNOWN,
     SyntheticRunBuilder,
 )
 
@@ -112,6 +112,7 @@ def fault_run_continuous(
     confirms_stop_at: float | None = None,
     consumed_after_fault: float | None = None,
     stop_offset_s: float = 0.0,
+    confirms_off: bool = False,
 ) -> SyntheticRunBuilder:
     """Fault at 45 s, producers stop at 105 s; steady sends/confirms/deliveries at ``confirm_rate``.
 
@@ -130,9 +131,12 @@ def fault_run_continuous(
         if gap_after_fault and gap_after_fault[0] <= t < gap_after_fault[1]:
             continue
         unconfirmed = confirms_stop_at is not None and t >= confirms_stop_at
-        b.add_pub_row(seq=i, t_intended_ns=ns(t), t_send_ns=ns(t),
-                      t_confirm_ns=0 if unconfirmed else ns(t + step),  # last pre-fault confirm at 45.0
-                      outcome=OUTCOME_UNKNOWN if unconfirmed else OUTCOME_ACKED)
+        if confirms_off:
+            b.add_pub_row(seq=i, t_intended_ns=ns(t), t_send_ns=ns(t), t_confirm_ns=0, outcome=OUTCOME_UNCONFIRMED)
+        else:
+            b.add_pub_row(seq=i, t_intended_ns=ns(t), t_send_ns=ns(t),
+                          t_confirm_ns=0 if unconfirmed else ns(t + step),  # last pre-fault confirm at 45.0
+                          outcome=OUTCOME_UNKNOWN if unconfirmed else OUTCOME_ACKED)
         if consumed_after_fault is not None and t >= 45.0:
             d_acc += consumed_after_fault / confirm_rate
             if d_acc < 1.0:

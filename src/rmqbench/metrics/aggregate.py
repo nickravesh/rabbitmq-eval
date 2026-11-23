@@ -40,7 +40,7 @@ RUNS_COLUMNS = [
     "broker_cpu_pct_mean", "broker_mem_peak_mib", "bench_cpu_pct_mean",
 ]
 # Extra columns kept for traceability (not part of the §6.2 list).
-EXTRA_COLUMNS = ["series_label", "unexpected", "never_recovered", "consume_never_resumed", "outage_censored_s",
+EXTRA_COLUMNS = ["series_label", "unexpected", "r1_applicable", "never_recovered", "consume_never_resumed", "outage_censored_s",
                  "outage_start_s", "outage_end_s",
                  "n_latency", "recv_rate_mean", "perftest_coverage", "perftest_lat_median_us", "git_commit", "docker_vm_ncpu",
                  "docker_vm_mem_bytes", "run_dir", "error"]

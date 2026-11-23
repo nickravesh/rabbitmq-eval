@@ -1,7 +1,7 @@
 {
-  "generated_utc": "2026-11-23T11:37:56Z",
-  "git_commit": "836660116bd328a3fb7ecc8a1085dcbd14511460",
-  "n_runs": 38,
+  "generated_utc": "2026-11-23T13:40:14Z",
+  "git_commit": "b087371741dbb420cb3c6c5c7c13e85103955837",
+  "n_runs": 46,
   "experiments": {
     "e1_peak_throughput_single": {
       "runs": 12,
@@ -65,6 +65,34 @@
       "valid": 2,
       "git_commits": [
         "836660116bd328a3fb7ecc8a1085dcbd14511460"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e5_broker_crash_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "b087371741dbb420cb3c6c5c7c13e85103955837"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e7_consumer_crash_single": {
+      "runs": 2,
+      "ok": 2,
+      "valid": 2,
+      "git_commits": [
+        "b087371741dbb420cb3c6c5c7c13e85103955837"
       ],
       "git_commit_mixture": false,
       "docker_vm": [
@@ -221,16 +249,64 @@
       "run_dir": "results/pilot/raw/e3_disk_alarm_single/c02_395d785d/rep1",
       "status": "ok",
       "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c01_41ea4841__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c01_41ea4841/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c02_d578a83f__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c02_d578a83f/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c03_0760819f__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c03_0760819f/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c04_c445fb2e__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c04_c445fb2e/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c05_9392e9d9__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c05_9392e9d9/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e5_broker_crash_single__c06_ccd3926c__r01",
+      "run_dir": "results/pilot/raw/e5_broker_crash_single/c06_ccd3926c/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e7_consumer_crash_single__c01_610d947d__r01",
+      "run_dir": "results/pilot/raw/e7_consumer_crash_single/c01_610d947d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e7_consumer_crash_single__c02_395d785d__r01",
+      "run_dir": "results/pilot/raw/e7_consumer_crash_single/c02_395d785d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
     }
   ],
   "tables": {
-    "runs.csv": 38,
-    "configs.csv": 38,
+    "runs.csv": 46,
+    "configs.csv": 46,
     "peak_sustainable.csv": 12,
-    "reliability.csv": 2,
-    "recovery.csv": 2,
+    "reliability.csv": 10,
+    "recovery.csv": 10,
     "perftest.csv": 12,
-    "timeseries.csv": 567,
+    "timeseries.csv": 1439,
     "latency_cdf.csv": 294
   }
 }

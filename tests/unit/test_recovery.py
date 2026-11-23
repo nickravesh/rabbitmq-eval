@@ -55,6 +55,14 @@ def test_C2b_partial_bin_at_stop_is_not_a_dip():
     assert not r["never_recovered"]
 
 
+def test_C2c_confirms_off_r1_not_applicable():
+    # No confirms -> no confirm times: R1 is undefined, never "never resumed" (DEV-014)
+    r = compute_recovery(fault_run_continuous(confirms_off=True, gap_after_fault=(45.0, 60.0)).build())
+    assert r["r1_applicable"] is False
+    assert r["never_resumed"] is None and r["fault_invisible"] is None and r["outage_s"] is None
+    assert r["consume_stall_s"] == pytest.approx(15.0, abs=0.05)
+
+
 def test_C5_gap_below_scaled_threshold():
     # 20 confirms/s: median gap 50 ms -> G = 1.0 s; a 0.8-s gap is ignored
     r = compute_recovery(fault_run_continuous(confirm_rate=20, gap_after_fault=(45.0, 45.8)).build())

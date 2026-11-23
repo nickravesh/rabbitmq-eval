@@ -64,3 +64,8 @@
 - **Plan Section**: §5.5 R3 ("the first bin `≥ floor(t_f_rel)` with `consumed[d] < 0.9 × B` and `d < t_stop_rel`").
 - **Finding (F6 test run, 2026-11-23)**: `t_stop` is never on a bin edge (it was 0.35 ms after one). The bin that starts just before `t_stop` is almost empty because production ended, so the literal `d < t_stop_rel` reported a dip — and then `never_recovered` — in a run whose consumed rate never left 998–1002 msg/s.
 - **Departure**: a dip bin must lie fully inside the production period (`d + 1 ≤ t_stop_rel`), the same condition §5.5 already imposes on the recovery bins `k … k+4`. Test `test_C2b_partial_bin_at_stop_is_not_a_dip`.
+
+## DEV-014: R1 (client-visible outage) does not apply to confirms-off runs
+- **Plan Section**: §5.5 R1 (defined on `t_confirm` of `ACKED` rows), §4.3 F1 grid (confirms on/off).
+- **Finding (E5 pilot, 2026-11-23)**: with confirms off there are no confirm times, so the literal rule found the sentinel gap and reported `never_resumed = true` for runs whose publishers resumed 22 s after the crash.
+- **Departure**: when a run has no `ACKED` rows and some `UNCONFIRMED` rows, R1 is skipped: `outage_*`, `never_resumed` and `fault_invisible` are null and `r1_applicable = false` (new `runs.csv` column). The fault is still described by `client_reconnect_s` and R2–R4; figures print "n/a (no confirms)". Test `test_C2c_confirms_off_r1_not_applicable`.
