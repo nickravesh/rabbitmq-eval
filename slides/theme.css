@@ -1,0 +1,49 @@
+/* @theme rmq */
+/* §6.5: clean white background, 28-pt body, 40-pt titles, palette of §6.3 (Okabe-Ito). */
+@import 'default';
+
+:root {
+  --blue: #0072B2;
+  --vermillion: #D55E00;
+  --green: #009E73;
+  --orange: #E69F00;
+  --purple: #CC79A7;
+  --grey: #999999;
+  --ink: #1f1f1f;
+}
+
+section {
+  background: #ffffff;
+  color: var(--ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 28pt;
+  line-height: 1.3;
+  padding: 44px 56px 40px 56px;
+  display: block !important;
+  align-content: start !important;
+}
+
+section h1 {
+  font-size: 40pt;
+  color: var(--blue);
+  margin: 0 0 14px 0;
+  line-height: 1.15;
+}
+
+section strong { color: var(--vermillion); }
+section em { color: #555555; font-style: normal; }
+section code { font-size: 0.8em; background: #f3f3f3; padding: 0 0.2em; border-radius: 4px; }
+section ul { margin: 0.2em 0; padding-left: 1.1em; }
+section li { margin: 0.12em 0; }
+
+/* Figure slides: one takeaway line under the title, figures fill the rest. */
+section.fig p { margin: 0 0 10px 0; }
+section.fig p:has(img) { text-align: center; margin: 0; }
+section.fig p img { border: 1px solid #e5e5e5; margin: 0 6px; }
+
+/* The two-column text layout of slide 11/12 */
+section.cols .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; font-size: 24pt; }
+section.dense { font-size: 24pt; }
+
+section::after { color: var(--grey); font-size: 14pt; }   /* page number */
+footer { color: var(--grey); font-size: 12pt; }

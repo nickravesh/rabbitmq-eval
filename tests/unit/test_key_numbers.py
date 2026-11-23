@@ -53,3 +53,30 @@ def test_fmt_and_markdown(tmp_path: Path):
     _write(tmp_path)
     md = numbers_markdown(compute_key_numbers(tmp_path))
     assert md.startswith("<!-- GENERATED") and "`e1.classic_over_quorum_1KB` | 1.9×" in md
+
+
+def test_render_template_fills_and_flags_unknown():
+    from rmqbench.key_numbers import render_template
+
+    payload = {"processed": "p", "generated_utc": "t",
+               "numbers": {"a.b": {"value": 0.0, "unit": "messages"}, "c": {"value": 21.56, "unit": "s"}}}
+    text, unknown = render_template("lost {{a.b}}, outage {{ c }}, x {{nope}}", payload)
+    assert text == "lost 0, outage 21.6 s, x ??nope??" and unknown == ["nope"]
+
+
+def test_deck_template_uses_only_known_keys():
+    import json
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    tmpl = root / "slides" / "deck.template.md"
+    kn = root / "results" / "pilot" / "processed" / "key_numbers.json"
+    if not (tmpl.exists() and kn.exists()):
+        import pytest
+        pytest.skip("deck template or key numbers not present")
+    keys = set(json.loads(kn.read_text())["numbers"])
+    used = set(re.findall(r"\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}", tmpl.read_text()))
+    assert used and used <= keys, sorted(used - keys)
+    # exactly 12 slides (§6.5): front matter + 11 separators
+    body = tmpl.read_text().split("\n---\n", 1)[1]
+    assert body.count("\n---\n") + 1 == 12

@@ -87,8 +87,12 @@ analyze:
 figures:
 	$(BENCH) rmqbench figures
 
+# Deck numbers come from key_numbers.json of the results of record (DEV-012); KEYS= to use another table set.
+KEYS ?= results/pilot/processed/key_numbers.json
 slides:
-	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md -o slides/deck.pdf --allow-local-files
+	$(BENCH) rmqbench render-deck --key-numbers $(KEYS)
+	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.pdf --allow-local-files
+	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.html --allow-local-files
 
 demo:
 	docker exec -it bench rmqbench demo experiments/demo_failover_cluster3.yaml

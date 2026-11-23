@@ -256,6 +256,26 @@ def numbers_md_cmd(
     typer.echo(f"wrote {out} ({len(payload['numbers'])} numbers)")
 
 
+@app.command(name="render-deck")
+def render_deck_cmd(
+    template: str = typer.Option("slides/deck.template.md", help="Deck template with {{key}} placeholders"),
+    key_numbers: str = typer.Option("results/pilot/processed/key_numbers.json", help="key_numbers.json"),
+    out: str = typer.Option("slides/deck.md", help="Rendered Marp deck"),
+) -> None:
+    """Fill the deck template from key_numbers.json (every number on a slide is traceable, §6.5)."""
+    import json
+
+    from rmqbench.key_numbers import render_template
+
+    payload = json.loads(Path(key_numbers).read_text())
+    text, unknown = render_template(Path(template).read_text(), payload)
+    Path(out).write_text(text, encoding="utf-8")
+    typer.echo(f"wrote {out}")
+    if unknown:
+        typer.secho(f"unknown keys: {sorted(set(unknown))}", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def demo(
     spec: str = typer.Argument(..., help="Path to demo experiment spec YAML"),

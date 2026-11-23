@@ -255,3 +255,28 @@ def numbers_markdown(payload: dict[str, Any]) -> str:
     for k, e in payload["numbers"].items():
         lines.append(f"| `{k}` | {fmt(e)} | {'' if e.get('n') is None else e['n']} | `{e['source']}` |")
     return "\n".join(lines) + "\n"
+
+
+_PLACEHOLDER = __import__("re").compile(r"\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}")
+
+
+def render_template(template: str, payload: dict[str, Any]) -> tuple[str, list[str]]:
+    """Fill every ``{{key}}`` with the formatted key number. Returns (text, unknown keys); an unknown key is
+    left visible as ``??key??`` so it can never pass silently."""
+    nums = payload["numbers"]
+    unknown: list[str] = []
+
+    def sub(m: Any) -> str:
+        k = m.group(1)
+        if k not in nums:
+            unknown.append(k)
+            return f"??{k}??"
+        return fmt(nums[k])
+
+    text = _PLACEHOLDER.sub(sub, template)
+    text = text.replace(
+        "<!-- TEMPLATE: `rmqbench render-deck` fills every double-brace placeholder from key_numbers.json and writes deck.md. "
+        "Edit this file, never deck.md. -->",
+        f"<!-- GENERATED from slides/deck.template.md and {payload['processed']}/key_numbers.json "
+        f"({payload['generated_utc']}); edit the template, then `make slides`. -->")
+    return text, unknown

@@ -180,7 +180,7 @@ def fig_e2_latency_cdf(processed: Path, out: Path, experiments: list[str] | None
     rate = max(common) if common else float(c["rate_total_target"].min())
     apply_style()
     fig, ax = plt.subplots()
-    fig.subplots_adjust(left=0.1, right=0.98, top=0.88, bottom=0.22)
+    fig.subplots_adjust(left=0.1, right=0.98, top=0.84, bottom=0.22)
     p99s = []
     for qt, topo in series:
         cfg = c[(c.queue_type == qt) & (c.topology == topo) & (c.rate_total_target == rate)]
@@ -202,7 +202,7 @@ def fig_e2_latency_cdf(processed: Path, out: Path, experiments: list[str] | None
     ax.set_ylabel("fraction of messages <= x")
     ax.set_xlabel("end-to-end latency (ms, log)")
     ax.legend(frameon=False, fontsize=12)
-    fig.suptitle(f"Latency distribution at {rate:,.0f} msg/s (pooled): " + "; ".join(p99s), fontsize=15)
+    fig.suptitle(f"Latency distribution at {rate:,.0f} msg/s (pooled)\n" + "; ".join(p99s), fontsize=15)
     caption(fig, CAPTION, "Pooled raw samples of all valid reps; nearest-rank values at the §5.2 percentile list.")
     paths = save(fig, "fig_e2_latency_cdf", out)
     return {"status": "ok", "files": [str(p) for p in paths], "experiments": exps}

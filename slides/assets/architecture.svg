@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="Helvetica, Arial, sans-serif">
+  <!-- §6.6 architecture: Docker VM, bench container, brokers, message flow with confirms. Palette §6.3 (Okabe-Ito). -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333333"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0072B2"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#E69F00"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#009E73"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#FFFFFF"/>
+
+  <!-- Host + Docker VM frame -->
+  <rect x="20" y="20" width="1240" height="680" rx="18" fill="none" stroke="#999999" stroke-width="2" stroke-dasharray="10 6"/>
+  <text x="44" y="54" font-size="22" fill="#555555">MacBook Air M4 · Docker Desktop VM (one compose network)</text>
+
+  <!-- bench container -->
+  <rect x="50" y="90" width="440" height="560" rx="14" fill="#F4F8FB" stroke="#0072B2" stroke-width="3"/>
+  <text x="70" y="126" font-size="26" font-weight="bold" fill="#0072B2">bench container</text>
+  <text x="70" y="152" font-size="17" fill="#555555">Python 3.15 · aio-pika · rmqbench CLI</text>
+
+  <rect x="70" y="170" width="400" height="58" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="1.5"/>
+  <text x="90" y="197" font-size="20" font-weight="bold" fill="#222222">orchestrator</text>
+  <text x="90" y="219" font-size="15" fill="#555555">spec → plan → reset → run → drain → meta.json</text>
+
+  <rect x="70" y="244" width="400" height="64" rx="8" fill="#FFFFFF" stroke="#0072B2" stroke-width="2"/>
+  <text x="88" y="272" font-size="20" font-weight="bold" fill="#0072B2">producers</text>
+  <text x="88" y="296" font-size="15" fill="#555555">open-loop pacing · publisher confirms</text>
+
+  <rect x="70" y="322" width="400" height="64" rx="8" fill="#FFFFFF" stroke="#E69F00" stroke-width="2"/>
+  <text x="88" y="350" font-size="20" font-weight="bold" fill="#E69F00">consumers</text>
+  <text x="88" y="374" font-size="15" fill="#555555">record first, then ack · prefetch 100</text>
+
+  <rect x="70" y="400" width="190" height="72" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="1.5"/>
+  <text x="88" y="428" font-size="20" font-weight="bold" fill="#222222">sampler</text>
+  <text x="88" y="452" font-size="15" fill="#555555">1 Hz: depth, nodes, CPU</text>
+
+  <rect x="280" y="400" width="190" height="72" rx="8" fill="#FFFFFF" stroke="#D55E00" stroke-width="2"/>
+  <text x="298" y="428" font-size="20" font-weight="bold" fill="#D55E00">fault injector</text>
+  <text x="298" y="452" font-size="15" fill="#555555">kill · start · alarm</text>
+
+  <rect x="70" y="486" width="400" height="72" rx="8" fill="#FFFFFF" stroke="#999999" stroke-width="1.5"/>
+  <text x="88" y="514" font-size="17" fill="#222222">per run: publish/delivery logs (parquet),</text>
+  <text x="88" y="538" font-size="17" fill="#222222">events, samples → metrics → figures</text>
+
+  <rect x="70" y="572" width="400" height="66" rx="8" fill="#FFFFFF" stroke="#999999" stroke-width="1.5"/>
+  <text x="88" y="600" font-size="17" fill="#222222">PerfTest container: E1 peak throughput</text>
+  <text x="88" y="624" font-size="17" fill="#222222">and cross-check of the harness</text>
+
+  <!-- broker side -->
+  <rect x="640" y="90" width="600" height="440" rx="14" fill="#F6FBF9" stroke="#009E73" stroke-width="3"/>
+  <text x="660" y="126" font-size="26" font-weight="bold" fill="#009E73">RabbitMQ 4.4.1</text>
+  <text x="660" y="152" font-size="17" fill="#555555">single: rabbit1 · cluster3: rabbit1–3 (quorum replicas)</text>
+
+  <rect x="660" y="174" width="560" height="74" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="1.5"/>
+  <text x="680" y="204" font-size="20" font-weight="bold" fill="#222222">exchange bench.x (direct)</text>
+  <text x="680" y="230" font-size="16" fill="#555555">routing key bench.q.0, mandatory</text>
+
+  <rect x="660" y="268" width="560" height="74" rx="8" fill="#FFFFFF" stroke="#333333" stroke-width="1.5"/>
+  <text x="680" y="298" font-size="20" font-weight="bold" fill="#222222">queue bench.q.0 (classic or quorum)</text>
+  <text x="680" y="324" font-size="16" fill="#555555">durable · home/leader node rabbit3 in the cluster</text>
+
+  <!-- 3 nodes -->
+  <g font-size="18" font-weight="bold">
+    <rect x="660" y="366" width="170" height="70" rx="10" fill="#FFFFFF" stroke="#009E73" stroke-width="2"/>
+    <text x="745" y="398" text-anchor="middle" fill="#009E73">rabbit1</text>
+    <text x="745" y="422" text-anchor="middle" font-size="14" font-weight="normal" fill="#555555">producers connect</text>
+    <rect x="855" y="366" width="170" height="70" rx="10" fill="#FFFFFF" stroke="#009E73" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="940" y="398" text-anchor="middle" fill="#009E73">rabbit2</text>
+    <text x="940" y="422" text-anchor="middle" font-size="14" font-weight="normal" fill="#555555">consumers connect</text>
+    <rect x="1050" y="366" width="170" height="70" rx="10" fill="#FFFFFF" stroke="#009E73" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="1135" y="398" text-anchor="middle" fill="#009E73">rabbit3</text>
+    <text x="1135" y="422" text-anchor="middle" font-size="14" font-weight="normal" fill="#555555">queue leader</text>
+  </g>
+  <text x="660" y="466" font-size="15" fill="#555555">dashed = cluster3 only · Raft replication among the 3 quorum replicas</text>
+  <text x="660" y="490" font-size="15" fill="#555555">wiped and restarted before every run · 2 GB / 2 CPU per node</text>
+
+  <!-- arrows: publish, confirm, deliver, ack -->
+  <path d="M474 262 C 560 262, 580 205, 656 205" fill="none" stroke="#0072B2" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="520" y="222" font-size="17" font-weight="bold" fill="#0072B2">1 publish</text>
+  <path d="M660 236 C 600 240, 560 290, 478 290" fill="none" stroke="#009E73" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#arrow-green)"/>
+  <text x="494" y="310" font-size="17" font-weight="bold" fill="#009E73">2 confirm</text>
+  <path d="M940 248 L 940 264" fill="none" stroke="#333333" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M656 318 C 590 318, 560 354, 478 354" fill="none" stroke="#E69F00" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="490" y="384" font-size="17" font-weight="bold" fill="#E69F00">3 deliver · 4 ack</text>
+
+  <!-- fault injector: docker socket -->
+  <path d="M470 450 C 560 500, 600 570, 696 582" fill="none" stroke="#D55E00" stroke-width="3" marker-end="url(#arrow-red)"/>
+  <rect x="700" y="550" width="300" height="64" rx="8" fill="#FFFFFF" stroke="#D55E00" stroke-width="2"/>
+  <text x="716" y="578" font-size="18" font-weight="bold" fill="#D55E00">Docker socket</text>
+  <text x="716" y="602" font-size="15" fill="#555555">SIGKILL / start containers</text>
+  <path d="M1000 582 C 1100 570, 1135 520, 1135 440" fill="none" stroke="#D55E00" stroke-width="3" marker-end="url(#arrow-red)"/>
+
+  <!-- demo-only monitoring -->
+  <rect x="1030" y="560" width="210" height="110" rx="8" fill="#F2F2F2" stroke="#BBBBBB" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="1046" y="590" font-size="17" fill="#888888">Prometheus</text>
+  <text x="1046" y="614" font-size="17" fill="#888888">Grafana</text>
+  <text x="1046" y="646" font-size="15" fill="#999999">demo only</text>
+</svg>
