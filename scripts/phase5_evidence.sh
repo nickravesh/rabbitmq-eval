@@ -3,8 +3,9 @@
 # Run with the cluster topology up (the single-node fault pilots are read from results/pilot/raw).
 set -u
 OUT=docs/evidence/phase-5.txt
-# git state is taken before this script writes its output file (which would otherwise make the tree dirty)
-DIRTY=$(git status --porcelain | grep -q . && echo yes || echo no)
+# git state of code and docs, taken before this script writes anything; regenerated outputs under
+# results/ and docs/evidence/ are excluded (re-running analyze/figures rewrites them).
+DIRTY=$(git status --porcelain -- . ':!results' ':!docs/evidence' | grep -q . && echo yes || echo no)
 BENCH=(docker exec -e "RMQ_GIT_COMMIT=$(git rev-parse HEAD)" -e "RMQ_GIT_DIRTY=$([ "$DIRTY" = yes ] && echo 1 || echo 0)" bench)
 P=results/pilot/processed
 FAULT_SPECS="experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml"

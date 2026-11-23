@@ -1,31 +1,31 @@
 Phase 5 evidence - fault experiments E5-E7 and cluster pilots (specs, one-rep pilots, figures)
-generated: 2026-11-23T14:52:22Z
-git HEAD:  09afdc3b500886751d3766cae788ff84a11febd0  dirty=yes
+generated: 2026-11-23T14:53:57Z
+git HEAD:  9510fd309677a79ab767014b710532921d969da8  dirty=yes
 
 ==================== 1. git log ====================
 $ git log --oneline -8
+9510fd3 fix(m5): evidence script records git state before writing its output
+f145423 feat(m5): cluster pilots (E1/E2 cluster3, E6 re-run), Phase 5 evidence script, E2 figure marks untested limits
 09afdc3 fix(m5): consumers re-subscribe after a broker basic.cancel (DEV-015); make test never touches the live broker
 f898624 feat(m5): single-node fault pilots (E5, E7); R1 n/a without confirms (DEV-014); fault figure fixes
 b087371 fix(m5): R3 dip bins must end by t_stop (DEV-013)
 b46c306 feat(m5): E5-E7 fault specs, fault figures, pilot targets; fix consumer respawn and client node order
 b14bf62 feat(m4): single-node pilot results of record, figure fixes, Phase 4 evidence
 8366601 fix(m4): 1-Hz queue depth, broker memory sized to the container, PerfTest rate weighting
-e7601b6 feat(m4): E1-E3 specs, figures and pilot target
-ffefcfa docs(m3): phase-3 evidence
 [exit 0]
 
 ==================== 2. make test ====================
-$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench pytest -q -m not integration -p no:cacheprovider
+$ docker exec -e RMQ_GIT_COMMIT=9510fd309677a79ab767014b710532921d969da8 -e RMQ_GIT_DIRTY=1 bench pytest -q -m not integration -p no:cacheprovider
 ........................................................................ [ 20%]
 ........................................................................ [ 41%]
 ........................................................................ [ 61%]
 ........................................................................ [ 82%]
 ..............................................................           [100%]
-350 passed, 4 deselected in 8.00s
+350 passed, 4 deselected in 7.64s
 [exit 0]
 
 ==================== 3. validate-spec: fault specs (counts must match §4.4: 30, 10, 5, 10) ====================
-$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench validate-spec experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml
+$ docker exec -e RMQ_GIT_COMMIT=9510fd309677a79ab767014b710532921d969da8 -e RMQ_GIT_DIRTY=1 bench rmqbench validate-spec experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml
 Spec experiments/e5_broker_crash_single.yaml VALID: 6 configs, 30 runs, est. 5250s
 Spec experiments/e6_leader_kill_cluster3.yaml VALID: 2 configs, 10 runs, est. 2350s
 Spec experiments/e6_quorum_loss_cluster3.yaml VALID: 1 configs, 5 runs, est. 1475s
@@ -33,7 +33,7 @@ Spec experiments/e7_consumer_crash_single.yaml VALID: 2 configs, 10 runs, est. 1
 [exit 0]
 
 ==================== 4. analyze pilots ====================
-$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
+$ docker exec -e RMQ_GIT_COMMIT=9510fd309677a79ab767014b710532921d969da8 -e RMQ_GIT_DIRTY=1 bench rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
 analyzed 60 runs -> results/pilot/processed
   runs.csv               60 rows
   configs.csv            60 rows
@@ -170,7 +170,7 @@ all valid: True n 11
 [exit 0]
 
 ==================== 10. figures from pilot data ====================
-$ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_GIT_DIRTY=1 bench rmqbench figures --processed results/pilot/processed --out results/pilot/figures
+$ docker exec -e RMQ_GIT_COMMIT=9510fd309677a79ab767014b710532921d969da8 -e RMQ_GIT_DIRTY=1 bench rmqbench figures --processed results/pilot/processed --out results/pilot/figures
   fig_e1_peak_throughput_by_size: ok
   fig_e1_cluster_vs_single: ok
   fig_e2_latency_vs_load: ok
@@ -188,32 +188,32 @@ $ docker exec -e RMQ_GIT_COMMIT=09afdc3b500886751d3766cae788ff84a11febd0 -e RMQ_
 
 ==================== 11. fault figure files ====================
 $ sh -c ls -l results/pilot/figures | grep -E 'fault_timeline|recovery|reliability'
--rw-r--r--  1 ali  staff  286848 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.png
--rw-r--r--  1 ali  staff   33436 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.svg
--rw-r--r--  1 ali  staff  271353 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.png
--rw-r--r--  1 ali  staff   34278 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.svg
--rw-r--r--  1 ali  staff  288125 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.png
--rw-r--r--  1 ali  staff   34180 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.svg
--rw-r--r--  1 ali  staff  273418 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.png
--rw-r--r--  1 ali  staff   33384 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.svg
--rw-r--r--  1 ali  staff  291334 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.png
--rw-r--r--  1 ali  staff   34166 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.svg
--rw-r--r--  1 ali  staff  275517 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.png
--rw-r--r--  1 ali  staff   34109 Nov 23 06:52 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.svg
--rw-r--r--  1 ali  staff  254813 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.png
--rw-r--r--  1 ali  staff   31585 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.svg
--rw-r--r--  1 ali  staff  273352 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.png
--rw-r--r--  1 ali  staff   33671 Nov 23 06:52 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.svg
--rw-r--r--  1 ali  staff  281409 Nov 23 06:52 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.png
--rw-r--r--  1 ali  staff   39053 Nov 23 06:52 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.svg
--rw-r--r--  1 ali  staff  227417 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.png
--rw-r--r--  1 ali  staff   33363 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.svg
--rw-r--r--  1 ali  staff  229363 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.png
--rw-r--r--  1 ali  staff   31611 Nov 23 06:52 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.svg
--rw-r--r--  1 ali  staff  220944 Nov 23 06:52 fig_recovery_boxplots.png
--rw-r--r--  1 ali  staff   79069 Nov 23 06:52 fig_recovery_boxplots.svg
--rw-r--r--  1 ali  staff  279039 Nov 23 06:52 fig_reliability_table.png
--rw-r--r--  1 ali  staff   62322 Nov 23 06:52 fig_reliability_table.svg
+-rw-r--r--  1 ali  staff  286848 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.png
+-rw-r--r--  1 ali  staff   33436 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_False.svg
+-rw-r--r--  1 ali  staff  271353 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.png
+-rw-r--r--  1 ali  staff   34278 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_False-confirms_True.svg
+-rw-r--r--  1 ali  staff  288125 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.png
+-rw-r--r--  1 ali  staff   34180 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_False.svg
+-rw-r--r--  1 ali  staff  273418 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.png
+-rw-r--r--  1 ali  staff   33384 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_classic-persistent_True-confirms_True.svg
+-rw-r--r--  1 ali  staff  291334 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.png
+-rw-r--r--  1 ali  staff   34166 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_False.svg
+-rw-r--r--  1 ali  staff  275517 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.png
+-rw-r--r--  1 ali  staff   34109 Nov 23 06:54 fig_fault_timeline_e5_broker_crash_single_quorum-persistent_True-confirms_True.svg
+-rw-r--r--  1 ali  staff  254813 Nov 23 06:54 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.png
+-rw-r--r--  1 ali  staff   31585 Nov 23 06:54 fig_fault_timeline_e6_leader_kill_cluster3_classic-kill-home-node.svg
+-rw-r--r--  1 ali  staff  273352 Nov 23 06:54 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.png
+-rw-r--r--  1 ali  staff   33671 Nov 23 06:54 fig_fault_timeline_e6_leader_kill_cluster3_quorum-kill-home-node.svg
+-rw-r--r--  1 ali  staff  281409 Nov 23 06:54 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.png
+-rw-r--r--  1 ali  staff   39053 Nov 23 06:54 fig_fault_timeline_e6_quorum_loss_cluster3_quorum-quorum-loss.svg
+-rw-r--r--  1 ali  staff  227417 Nov 23 06:54 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.png
+-rw-r--r--  1 ali  staff   33363 Nov 23 06:54 fig_fault_timeline_e7_consumer_crash_single_classic-consumer-crash.svg
+-rw-r--r--  1 ali  staff  229363 Nov 23 06:54 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.png
+-rw-r--r--  1 ali  staff   31611 Nov 23 06:54 fig_fault_timeline_e7_consumer_crash_single_quorum-consumer-crash.svg
+-rw-r--r--  1 ali  staff  220944 Nov 23 06:54 fig_recovery_boxplots.png
+-rw-r--r--  1 ali  staff   79069 Nov 23 06:54 fig_recovery_boxplots.svg
+-rw-r--r--  1 ali  staff  279039 Nov 23 06:54 fig_reliability_table.png
+-rw-r--r--  1 ali  staff   62322 Nov 23 06:54 fig_reliability_table.svg
 [exit 0]
 
 ==================== 12. overnight script now finds Batch B and C specs (dry run of the spec check) ====================

@@ -71,8 +71,10 @@ def save(fig: plt.Figure, name: str, out_dir: Path | str = "results/figures") ->
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths = [out / f"{name}.png", out / f"{name}.svg"]
-    fig.savefig(paths[0], dpi=DPI)
-    fig.savefig(paths[1])
+    # Byte-stable output: no timestamps, fixed SVG id salt (re-rendering unchanged data changes no file).
+    fig.savefig(paths[0], dpi=DPI, metadata={"Software": None})
+    with plt.rc_context({"svg.hashsalt": "rmqbench"}):
+        fig.savefig(paths[1], metadata={"Date": None, "Creator": None})
     plt.close(fig)
     return paths
 
