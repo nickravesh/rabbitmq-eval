@@ -74,8 +74,15 @@ def test_bva_target_resolver_home_custom() -> None:
 
 
 def test_bva_target_resolver_leader_default() -> None:
-    """BVA: target 'leader' resolves to default rabbit1."""
+    """BVA: target 'leader' falls back to the home node (rabbit1) when no leader can be looked up.
+    The lookup is stubbed: a live broker's real leader must not decide a unit test."""
+    from rmqbench.targets import TargetResolver
+
+    def unavailable(**_kwargs):
+        raise RuntimeError("no broker")
+
     injector = FaultInjector()
+    injector.resolver = TargetResolver(queue_info_fn=unavailable)
     assert injector.resolve_target("leader") == "rabbit1"
 
 

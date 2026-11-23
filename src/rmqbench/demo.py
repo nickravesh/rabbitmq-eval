@@ -88,7 +88,8 @@ def read_state(run_dir: Path, now_ns: int | None = None, window_s: int = 60) -> 
     ev = _events(run_dir)
     if now_ns is None:
         now_ns = time.monotonic_ns()
-    if not ev.empty:
+    if not ev.empty and (ev["event"] == "run_end").any():
+        now_ns = min(now_ns, int(ev["t_ns"].max()))  # a finished run: never scan past its end
         ev = ev[ev["t_ns"] <= now_ns]
     orch = ev[ev["src"] == "orchestrator"] if not ev.empty else ev
     for name, label in PHASES:
@@ -136,7 +137,8 @@ def read_state(run_dir: Path, now_ns: int | None = None, window_s: int = 60) -> 
             if "redelivered" in g.columns:
                 st.counters["redelivered"] = (st.counters.get("redelivered", 0.0)
                                               + float(_cum_to_delta(g, "redelivered").sum()))
-        recent = cons[cons["t_ns"] >= now_ns - 5 * NS]
+        last_cons = int(cons["t_ns"].max()) if len(cons) else now_ns
+        recent = cons[cons["t_ns"] >= min(now_ns, last_cons) - 5 * NS]
         if "lat_p50_ms" in recent.columns:
             p50 = pd.to_numeric(recent["lat_p50_ms"], errors="coerce").dropna()
             p99 = pd.to_numeric(recent["lat_p99_ms"], errors="coerce").dropna()
@@ -160,7 +162,9 @@ def read_state(run_dir: Path, now_ns: int | None = None, window_s: int = 60) -> 
         stop_sec = None
         if not orch.empty and (orch["event"] == "producers_stop").any():
             stop_sec = int((int(orch[orch["event"] == "producers_stop"]["t_ns"].iloc[0]) - st.t_start_ns) // NS)
-        zero = [s for s in range(f_sec, last_sec) if sec_pub.get(s, 0.0) == 0 and (stop_sec is None or s < stop_sec)]
+        # the last second before producers_stop is partial (workers write their rows unaligned): never an outage
+        zero = [s for s in range(f_sec, last_sec)
+                if sec_pub.get(s, 0.0) == 0 and (stop_sec is None or s < stop_sec - 1)]
         if zero:
             starts.append(float(zero[0] - f_sec))
         if starts:
@@ -246,7 +250,13 @@ def render(st: State, title: str, summary: dict[str, Any] | None = None, hint: s
     keys = ["sent", "acked", "nacked", "unknown", "delivered", "redelivered"]
     for k in keys:
         cnt.add_column(k, justify="right")
-    cnt.add_row(*[f"{st.counters.get(k, 0):,.0f}" for k in keys])
+    counts = dict(st.counters)
+    if summary:  # final counts from the run's message logs (§5.3); the live counters lag up to 1 s
+        counts.update({k: summary[s] for k, s in (("sent", "sent"), ("acked", "acked"), ("nacked", "nacked"),
+                                                   ("unknown", "unknown"), ("delivered", "delivered_distinct"),
+                                                   ("redelivered", "redelivered_rows"))
+                       if summary.get(s) is not None})
+    cnt.add_row(*[f"{counts.get(k, 0):,.0f}" for k in keys])
 
     out = Text()
     if st.outage_s is not None:
@@ -254,7 +264,7 @@ def render(st: State, title: str, summary: dict[str, Any] | None = None, hint: s
         out.append(f" outage {st.outage_s:5.1f} s {'(running)' if st.outage_open else ''} ", style=style)
         out.append(f"  started {st.outage_start_s:.1f} s after the fault")
     elif st.t_fault_ns is not None:
-        out.append(" no outage seen by publishers so far ", style="bold green")
+        out.append(" no outage seen by publishers " + ("" if st.done else "so far "), style="bold green")
 
     parts: list[Any] = [Panel(head), Panel(nodes), Panel(Group(rates, lat), title="last 60 s"),
                         Panel(cnt, title="messages"), out]
@@ -299,7 +309,8 @@ def run_summary(run_dir: Path) -> dict[str, Any]:
     acc = account(run)
     rec = compute_recovery(run) or {}
     out = {k: rec.get(k) for k, _ in SUMMARY_KEYS if k in rec}
-    for k in ("lost", "duplicates", "unknown", "delivery_ratio", "sent", "acked"):
+    for k in ("lost", "duplicates", "unknown", "delivery_ratio", "sent", "acked", "nacked", "delivered_distinct",
+              "redelivered_rows"):
         out[k] = acc.get(k)
     return out
 
