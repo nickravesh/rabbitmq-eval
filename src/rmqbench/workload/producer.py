@@ -75,10 +75,9 @@ async def producer_main(cfg: ProducerConfig, ctl: WorkerControl) -> None:
     channel_ready = asyncio.Event()
     link_stop = asyncio.Event()
 
-    pref_idx = cfg.producer_id % len(cfg.endpoints)
-    endpoints = [cfg.endpoints[pref_idx]] + [
-        ep for i, ep in enumerate(cfg.endpoints) if i != pref_idx
-    ]
+    # Preferred node first, the rest is the failover order (§4.1 client_nodes, §9 #10): every
+    # worker of a role uses the same list, so F3 never kills a client's own node.
+    endpoints = list(cfg.endpoints)
 
     async def on_up(connection: aio_pika.abc.AbstractConnection) -> None:
         nonlocal current_channel, current_exchange

@@ -1,0 +1,30 @@
+name: e6_leader_kill_cluster3
+description: "E6 / F3: kill the quorum-queue leader (or the node hosting a classic queue), rabbit3, in the 3-node cluster and restart it 30 s later; producers on rabbit1, consumers on rabbit2"
+tool: harness
+topology: cluster3
+core: true
+reps: 5
+seed: 20261121
+cooldown_s: 10
+queue: { type: quorum, count: 1, home_node: rabbit3 }
+workload:
+  producers: 2
+  consumers: 2
+  rate_total: 1000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+  client_nodes: { producers: [rabbit1, rabbit2, rabbit3], consumers: [rabbit2, rabbit1, rabbit3] }
+phases: { warmup_s: 15, pre_fault_s: 30, post_fault_s: 90, drain_timeout_s: 90 }
+fault:
+  name: kill-home-node
+  trigger: auto
+  steps:
+    - { at_s: 0,  action: kill,  target: home }
+    - { at_s: 30, action: start, target: home }
+grid: { "queue.type": [quorum, classic] }
+label: "{queue.type}-{fault.name}"

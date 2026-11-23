@@ -1,0 +1,29 @@
+name: e7_consumer_crash_single
+description: "E7 / F6: crash consumer 0 (exit without acking its prefetched messages) at the fault instant and start a replacement 10 s later; 2 consumers share one queue"
+tool: harness
+topology: single
+core: true
+reps: 5
+seed: 20261121
+cooldown_s: 10
+queue: { type: classic, count: 1, home_node: rabbit1 }
+workload:
+  producers: 2
+  consumers: 2
+  rate_total: 1000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+phases: { warmup_s: 15, pre_fault_s: 30, post_fault_s: 60, drain_timeout_s: 60 }
+fault:
+  name: consumer-crash
+  trigger: auto
+  steps:
+    - { at_s: 0,  action: kill_consumer,  target: "consumer:0" }
+    - { at_s: 10, action: start_consumer, target: "consumer:0" }
+grid: { "queue.type": [classic, quorum] }
+label: "{queue.type}-{fault.name}"

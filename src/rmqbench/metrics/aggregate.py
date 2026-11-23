@@ -45,10 +45,10 @@ EXTRA_COLUMNS = ["series_label", "unexpected", "never_recovered", "consume_never
                  "n_latency", "recv_rate_mean", "perftest_coverage", "perftest_lat_median_us", "git_commit", "docker_vm_ncpu",
                  "docker_vm_mem_bytes", "run_dir", "error"]
 
-RELIABILITY_METRICS = ["sent", "acked", "lost", "unknown_delivered", "unknown_undelivered", "duplicates",
-                       "dup_messages", "delivery_ratio"]
+RELIABILITY_METRICS = ["sent", "acked", "nacked", "lost", "lost_unconfirmed_mode", "unknown_delivered",
+                       "unknown_undelivered", "duplicates", "dup_messages", "redelivered_rows", "delivery_ratio"]
 RECOVERY_METRICS = ["outage_s", "consume_stall_s", "t_recovered_s", "t_drained_s"]
-RECOVERY_COUNTS = ["fault_invisible", "never_resumed", "never_recovered"]
+RECOVERY_COUNTS = ["fault_invisible", "never_resumed", "consume_never_resumed", "never_recovered"]
 
 
 def _identity(meta: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +307,7 @@ def reliability_table(runs: pd.DataFrame) -> pd.DataFrame:
         ok = g[g["valid"].fillna(False).astype(bool) & (g["drain_status"] == "complete")]
         row = {"experiment": exp, "config_id": cid, "label": g["label"].iloc[0], "fault_name": g["fault_name"].iloc[0],
                "queue_type": g["queue_type"].iloc[0], "topology": g["topology"].iloc[0],
+               "persistent": g["persistent"].iloc[0], "confirms": g["confirms"].iloc[0],
                "n_reps": int(len(g)), "n_used": int(len(ok))}
         for m in RELIABILITY_METRICS:
             row[f"{m}_median"], row[f"{m}_min"], row[f"{m}_max"] = _agg(ok[m])

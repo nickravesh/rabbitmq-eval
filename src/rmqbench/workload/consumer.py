@@ -56,10 +56,9 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
     channel_ready = asyncio.Event()
     link_stop = asyncio.Event()
 
-    pref_idx = cfg.consumer_id % len(cfg.endpoints)
-    endpoints = [cfg.endpoints[pref_idx]] + [
-        ep for i, ep in enumerate(cfg.endpoints) if i != pref_idx
-    ]
+    # Preferred node first, the rest is the failover order (§4.1 client_nodes, §9 #10): every
+    # worker of a role uses the same list, so F3 never kills a client's own node.
+    endpoints = list(cfg.endpoints)
 
     crash_evt = None
     if hasattr(ctl, "crash_events") and cfg.consumer_id < len(ctl.crash_events):

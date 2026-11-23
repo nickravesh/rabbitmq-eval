@@ -103,3 +103,164 @@ def fig_e3_disk_alarm_timeline(processed: Path, out: Path, experiments: list[str
     if not ok:
         return results[0]
     return {"status": "ok", "files": [f for r in ok for f in r["files"]], "experiments": [exp]}
+
+
+# ---------------------------------------------------------------------------------------------
+# Phase 5: E5-E7 fault figures (§6.4)
+
+FAULT_EXPERIMENTS = ["e5_broker_crash_single", "e6_leader_kill_cluster3", "e6_quorum_loss_cluster3",
+                     "e7_consumer_crash_single"]
+_TITLES = {
+    "e5_broker_crash_single": "Broker crash (SIGKILL, restart at +20 s)",
+    "e6_leader_kill_cluster3": "Cluster: home/leader node killed (restart at +30 s)",
+    "e6_quorum_loss_cluster3": "Cluster: quorum lost (2 of 3 nodes killed)",
+    "e7_consumer_crash_single": "Consumer crash (replacement at +10 s)",
+}
+_SHORT = {"e5_broker_crash_single": "E5 crash", "e6_leader_kill_cluster3": "E6 leader kill",
+          "e6_quorum_loss_cluster3": "E6 quorum loss", "e7_consumer_crash_single": "E7 consumer crash"}
+
+
+def _truthy(v: Any) -> bool:
+    return v is True or str(v).strip().lower() in ("true", "1", "1.0")
+
+
+def config_name(row: Any, multiline: bool = True) -> str:
+    """Readable fault-configuration name: experiment, queue type, and (E5) durability settings."""
+    sep = "\n" if multiline else ", "
+    parts = [_SHORT.get(row["experiment"], row["experiment"]), str(row["queue_type"])]
+    if row["experiment"] == "e5_broker_crash_single":
+        parts.append("persistent" if _truthy(row.get("persistent")) else "transient")
+        parts.append("confirms" if _truthy(row.get("confirms")) else "no confirms")
+    return sep.join(parts)
+
+
+def _fault_frame(processed: Path, name: str, experiments: list[str] | None) -> pd.DataFrame:
+    df = read_table(processed / name)
+    if df.empty:
+        return df
+    return df[df["experiment"].isin(experiments or FAULT_EXPERIMENTS)]
+
+
+def fig_fault_timelines(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """`fig_fault_timeline_<experiment>_<label>`: one file per E5-E7 fault configuration."""
+    runs = _fault_frame(processed, "runs.csv", experiments)
+    if runs.empty:
+        return {"status": "skipped: no fault runs"}
+    files, exps = [], []
+    for (exp, label), _ in runs.groupby(["experiment", "label"], sort=True):
+        title = _TITLES.get(exp, exp)
+        r = runs[(runs["experiment"] == exp) & (runs["label"] == label)].iloc[0]
+        sub = config_name(r, multiline=False).split(", ", 1)[1]
+        res = fault_timeline(processed, out, exp, label, f"fig_fault_timeline_{exp}_{label}", f"{title}, {sub}")
+        if res["status"] == "ok":
+            files += res["files"]
+            exps.append(exp)
+    if not files:
+        return {"status": "skipped: no timeseries for the fault runs"}
+    return {"status": "ok", "files": files, "experiments": sorted(set(exps))}
+
+
+# metric -> (axis title, censoring column(s) meaning "never")
+_BOX = [("outage_s", "client-visible outage (s)", ("never_resumed",)),
+        ("t_recovered_s", "time to throughput recovery (s)", ("never_recovered",)),
+        ("t_drained_s", "time until backlog drained (s)", ())]
+
+
+def fig_recovery_boxplots(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """Three panels (outage, recovered, drained); x = fault configuration; box + points; censored
+    reps (`never_*`) drawn as triangles at the top of the panel."""
+    runs = _fault_frame(processed, "runs.csv", experiments)
+    if runs.empty:
+        return {"status": "skipped: no fault runs"}
+    runs = runs[runs["valid"].fillna(False).astype(bool)].copy()
+    if runs.empty:
+        return {"status": "skipped: no valid fault runs"}
+    runs["cfg"] = [config_name(r) for _, r in runs.iterrows()]
+    order = sorted(runs["cfg"].unique(), key=lambda c: (FAULT_EXPERIMENTS.index(
+        runs[runs["cfg"] == c]["experiment"].iloc[0]) if runs[runs["cfg"] == c]["experiment"].iloc[0]
+        in FAULT_EXPERIMENTS else 99, c))
+    apply_style()
+    fig, axes = plt.subplots(1, 3, sharey=False)
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.86, bottom=0.36, wspace=0.25)
+    colors = [series_color_for(runs[runs["cfg"] == c].iloc[0]) for c in order]
+    for ax, (metric, ttl, never_cols) in zip(axes, _BOX):
+        data = [runs[runs["cfg"] == c][metric].dropna().astype(float).tolist() for c in order]
+        top = max([max(d) for d in data if d] + [1.0]) * 1.15
+        ax.boxplot([d if d else [float("nan")] for d in data], positions=range(len(order)), widths=0.5,
+                   showfliers=False, medianprops={"color": "black"})
+        for i, (c, d) in enumerate(zip(order, data)):
+            ax.scatter([i] * len(d), d, color=colors[i], zorder=3, s=40)
+            g = runs[runs["cfg"] == c]
+            n_never = int(sum(any(_truthy(row.get(nc)) for nc in never_cols) for _, row in g.iterrows()))
+            if metric == "t_drained_s":  # null without no_backlog = never drained
+                n_never = int((g["t_drained_s"].isna() & ~g["no_backlog"].map(_truthy)).sum())
+            if n_never:
+                ax.scatter([i] * n_never, [top] * n_never, marker="^", color=colors[i], s=80, zorder=4,
+                           edgecolors="black")
+        ax.set_ylim(0, top * 1.08)
+        ax.set_title(ttl, fontsize=14)
+        ax.set_xticks(range(len(order)))
+        ax.set_xticklabels(order, rotation=90, fontsize=9)
+    fig.suptitle("Recovery after each fault (▲ = never within the run)", fontsize=16)
+    caption(fig, CAPTION, "Valid reps per fault configuration; box = median and quartiles, dots = reps. "
+            "Recovery metrics as defined in §5.5, relative to the fault instant.")
+    paths = save(fig, "fig_recovery_boxplots", out)
+    return {"status": "ok", "files": [str(p) for p in paths], "experiments": sorted(runs["experiment"].unique())}
+
+
+def series_color_for(row: Any) -> str:
+    return PALETTE.get(f"{row['queue_type']}-{row['topology']}", "#000000")
+
+
+def _fmt(v: Any, digits: int = 0) -> str:
+    if v is None or pd.isna(v):
+        return "n/a"
+    return f"{float(v):.{digits}f}" if digits else f"{int(round(float(v)))}"
+
+
+def fig_reliability_table(processed: Path, out: Path, experiments: list[str] | None = None) -> dict[str, Any]:
+    """Rendered table from reliability.csv (medians over reps): rows = fault configurations; cells with
+    lost > 0 shaded red. Confirms-off configurations show undelivered messages instead of `lost`."""
+    rel = _fault_frame(processed, "reliability.csv", experiments)
+    if rel.empty:
+        return {"status": "skipped: reliability.csv has no fault rows"}
+    rel = rel.copy()
+    rel["_order"] = rel["experiment"].map(lambda e: FAULT_EXPERIMENTS.index(e) if e in FAULT_EXPERIMENTS else 99)
+    rel = rel.sort_values(["_order", "label"])
+    cols = ["configuration", "reps", "sent", "acked", "lost", "unknown\n(delivered)", "unknown\n(undelivered)",
+            "duplicates", "delivery\nratio"]
+    cells, shade = [], []
+    for _, r in rel.iterrows():
+        confirms = _truthy(r.get("confirms"))
+        lost = r.get("lost_median") if confirms else r.get("lost_unconfirmed_mode_median")
+        lost_txt = _fmt(lost) + ("" if confirms or lost is None or pd.isna(lost) else " *")
+        cells.append([config_name(r, multiline=False), f"{int(r['n_used'])}/{int(r['n_reps'])}",
+                      _fmt(r.get("sent_median")), _fmt(r.get("acked_median")) if confirms else "(no confirms)",
+                      lost_txt, _fmt(r.get("unknown_delivered_median")), _fmt(r.get("unknown_undelivered_median")),
+                      _fmt(r.get("duplicates_median")), _fmt(r.get("delivery_ratio_median"), 4)])
+        shade.append(lost is not None and not pd.isna(lost) and float(lost) > 0)
+    apply_style()
+    fig, ax = plt.subplots()
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.88, bottom=0.16)
+    ax.axis("off")
+    tbl = ax.table(cellText=cells, colLabels=cols, loc="upper center", cellLoc="center",
+                   colWidths=[0.30, 0.06, 0.08, 0.10, 0.08, 0.10, 0.10, 0.09, 0.09])
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(10)
+    tbl.scale(1, 2.6 if len(cells) <= 8 else 2.0)
+    for (i, j), cell in tbl.get_celld().items():
+        if i == 0:
+            cell.set_facecolor("#EEEEEE")
+            cell.set_text_props(weight="bold")
+        elif shade[i - 1] and j == 4:
+            cell.set_facecolor(PALETTE["outage"])
+            cell.set_alpha(0.35)
+        if j == 0 and i > 0:
+            cell.set_text_props(ha="left")
+            cell.PAD = 0.02
+    fig.suptitle("Delivery reliability by fault configuration (median over reps)", fontsize=16)
+    caption(fig, CAPTION, "lost = confirmed but never delivered (judged after the drain); unknown = no confirm "
+            "before the connection died (never counted as lost); * = confirms off: undelivered, not 'lost'. "
+            "Red = lost > 0.")
+    paths = save(fig, "fig_reliability_table", out)
+    return {"status": "ok", "files": [str(p) for p in paths], "experiments": sorted(rel["experiment"].unique())}

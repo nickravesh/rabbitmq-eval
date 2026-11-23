@@ -339,7 +339,15 @@ class RunOrchestrator:
                 def spawn_consumer_worker(idx: int) -> None:
                     part = consumer_parts.get(idx, 0)
                     consumer_parts[idx] = part + 1
-                    pref_endpoints = c_endpoints[idx % len(c_endpoints):] + c_endpoints[:idx % len(c_endpoints)]
+                    if part > 0:
+                        # F6 replacement (start_consumer): the old process must be gone and the crash
+                        # request cleared, or the replacement would see it and exit at once.
+                        old = consumer_procs.get(idx)
+                        if old is not None:
+                            old.join(timeout=5.0)
+                        if idx < len(ctl.crash_events):
+                            ctl.crash_events[idx].clear()
+                    pref_endpoints = list(c_endpoints)  # same failover order for all (§9 #10)
                     c_cfg = ConsumerConfig(
                         run_id=item.run_id,
                         consumer_id=idx,
@@ -367,7 +375,7 @@ class RunOrchestrator:
                     warmup_s=item.config.phases.warmup_s,
                 )
                 for p_id in range(n_producers):
-                    pref_endpoints = p_endpoints[p_id % len(p_endpoints):] + p_endpoints[:p_id % len(p_endpoints)]
+                    pref_endpoints = list(p_endpoints)  # same failover order for all (§9 #10)
                     p_cfg = ProducerConfig(
                         run_id=item.run_id,
                         producer_id=p_id,

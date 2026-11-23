@@ -25,6 +25,9 @@ FIGURE_REGISTRY: dict[str, tuple[FigureFn, list[str]]] = {
     "fig_e3_overload_timeseries": (fig_e3.fig_e3_overload_timeseries, ["timeseries.csv", "runs.csv"]),
     "fig_e3_concurrency": (fig_e3.fig_e3_concurrency, ["configs.csv"]),
     "fig_e3_disk_alarm_timeline": (fig_fault.fig_e3_disk_alarm_timeline, fig_fault.SOURCES),
+    "fig_fault_timeline": (fig_fault.fig_fault_timelines, fig_fault.SOURCES),
+    "fig_recovery_boxplots": (fig_fault.fig_recovery_boxplots, ["runs.csv"]),
+    "fig_reliability_table": (fig_fault.fig_reliability_table, ["reliability.csv"]),
 }
 
 
