@@ -29,6 +29,7 @@ services:
       - rabbit1_data:/var/lib/rabbitmq
       - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
       - ./docker/rabbitmq/90-bench-base.conf:/etc/rabbitmq/conf.d/90-bench-base.conf:ro
+      - ./docker/rabbitmq/advanced.config:/etc/rabbitmq/advanced.config:ro
 
 volumes:
   rabbit1_data:

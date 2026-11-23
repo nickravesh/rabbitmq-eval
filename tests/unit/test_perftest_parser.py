@@ -90,3 +90,28 @@ def test_build_args_quorum_transient_autoack():
     assert "--quorum-queue" in a and "x-queue-type=classic" not in a
     a = build_perftest_args(_cfg("classic", persistent=False, ack="auto"), "run3")
     assert "persistent" not in a and "-a" in a
+
+
+def test_perftest_window_rate_weights_missing_rows():
+    """DEV-009: a row printed after a 5-s reporter stall covers 5 s, not 1 s."""
+    import pandas as pd
+
+    from rmqbench.metrics.aggregate import perftest_window_rates
+
+    ts = pd.DataFrame({"t_s": [15.0, 16.0, 17.0, 22.0, 23.0],
+                       "recv_rate": [999.0, 1000.0, 1000.0, 200.0, 1000.0],
+                       "send_rate": [999.0, 1000.0, 1000.0, 200.0, 1000.0]})
+    recv, send, cov = perftest_window_rates(ts)
+    # seconds 15..23: 1000 x 3 s + 200 x 5 s = 4000 messages over 8 s
+    assert recv == 500.0 and send == 500.0
+    assert cov == 0.5  # 4 rows for 8 s of window
+
+
+def test_perftest_window_rate_equals_plain_mean_without_gaps():
+    from rmqbench.metrics.aggregate import perftest_window_rates
+    from rmqbench.perftest import parse_perftest_csv
+
+    df = parse_perftest_csv(CSV)
+    recv, _, cov = perftest_window_rates(df)
+    assert cov == 1.0
+    assert recv == pytest.approx(df[df["t_s"] > 15]["recv_rate"].mean(), rel=1e-3)

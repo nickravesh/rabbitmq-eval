@@ -38,3 +38,17 @@
 ## DEV-008: Calibration — "highest clean step" read as the highest step with all lower steps clean
 - **Plan Section**: §7.5 step 2.
 - **Departure**: `max_clean_rate_per_producer` is the highest rate step such that it and every lower step have no rep with `client_limited` or `bench_cpu_saturated` (and no failed rep). A literal "highest step at which no rep is flagged" could skip over a flagged step because of noise. Per-step details are in `results/calibration.json`.
+
+## DEV-009: PerfTest receive rate weighted by reporting interval
+- **Plan Section**: §5.1 ("PerfTest runs: mean `recv_rate` over seconds ≥ 15 of its output").
+- **Departure**: each per-second row is weighted by the time since the previous row. Identical to the plain mean when PerfTest prints every second; correct when its reporter skips seconds under overload (seen in the E1 pilot, quorum 128 KB: 11 of 60 window rows missing). `runs.csv` gains `perftest_coverage` (printed rows ÷ window seconds) so such runs are visible.
+
+## DEV-010: 1-Hz queue depth — Prometheus counters and `quorum_tick_interval = 1000`
+- **Plan Section**: D23, §2.6 `collect/sampler.py`, §5.4 drain, §5.5 R4.
+- **Finding (Phase 4 pilot, 2026-11-23)**: with `collect_statistics_interval = 1000` the management API's `/api/queues/<q>` still changed only every 5 s (the management agent keeps queue samples at 5-s resolution, `sample_retention_policies basic {605,5}`), and quorum queues emit their counters only every `quorum_tick_interval` = 5000 ms. Verified live: management 9993 → 20003 → 30013 every 5 s; Prometheus per-second for classic; quorum per-second only after setting the tick to 1000.
+- **Departure**: queue depth (sampler and drain check) now comes from the queue leader's Prometheus endpoint (`/metrics/detailed?family=queue_coarse_metrics`); the management API is still used to find the leader and the consumer count. `docker/rabbitmq/advanced.config` sets `{rabbit, [{quorum_tick_interval, 1000}]}` on every node (approved by the user 2026-11-23). Its SHA-256 is in `meta.broker.conf_sha256`.
+
+## DEV-011: Broker memory sized to the container (`total_memory_available_override_value = 2GB`)
+- **Plan Section**: §3.3 broker config (`vm_memory_high_watermark.relative = 0.4`), §3.4 resource preset (`BROKER_MEM=2g`).
+- **Finding**: RabbitMQ computed its total memory from the Docker VM (7.9 GB) instead of the 2 GiB container limit: watermark 3174 MiB > cap, so memory pressure would end in an OOM kill instead of the memory alarm/flow control (E1 pilot quorum 128 KB reached 1.26 GiB).
+- **Departure**: `total_memory_available_override_value = 2GB` in `90-bench-base.conf` (watermark now 763 MiB). Must stay equal to `BROKER_MEM`. Approved by the user 2026-11-23.

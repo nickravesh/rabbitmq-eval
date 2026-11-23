@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 import httpx
 
@@ -85,3 +86,29 @@ def queue_info(
 
 
 get_queue_info = queue_info
+
+
+_PROM_RE = re.compile(r'^rabbitmq_detailed_queue_(messages_ready|messages_unacked)\{([^}]*)\}\s+(\S+)', re.M)
+_QUEUE_LABEL = re.compile(r'queue="([^"]*)"')
+
+
+def prometheus_depth(node: str, queues: list[str], timeout_s: float = 0.5,
+                     client: httpx.Client | None = None) -> dict[str, tuple[float, float]]:
+    """(messages_ready, messages_unacked) per queue from the node's Prometheus endpoint.
+
+    Uses `/metrics/detailed?family=queue_coarse_metrics` (only the queue families, small payload).
+    Unlike `/api/queues` (5-s sample resolution in the management agent) these counters change every
+    `collect_statistics_interval` for classic queues and every `quorum_tick_interval` for quorum
+    queues (DEV-010). Queues the node does not report are absent from the result. Raises on HTTP errors.
+    """
+    url = f"http://{node}:15692/metrics/detailed?vhost=%2F&family=queue_coarse_metrics"
+    resp = (client.get(url, timeout=timeout_s) if client is not None else httpx.get(url, timeout=timeout_s))
+    resp.raise_for_status()
+    want = set(queues)
+    found: dict[str, dict[str, float]] = {}
+    for metric, labels, value in _PROM_RE.findall(resp.text):
+        m = _QUEUE_LABEL.search(labels)
+        if m and m.group(1) in want:
+            found.setdefault(m.group(1), {})[metric] = float(value)
+    return {q: (v["messages_ready"], v["messages_unacked"]) for q, v in found.items()
+            if "messages_ready" in v and "messages_unacked" in v}

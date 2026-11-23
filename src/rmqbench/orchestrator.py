@@ -14,13 +14,15 @@ import time
 import traceback
 from typing import Any
 
+import httpx
+
 from rmqbench.collect.events import EventLog
 from rmqbench.collect.meta import collect_meta, finalize_meta
 from rmqbench.collect.sampler import Sampler
 from rmqbench.environment import BrokerEnvironment, EnvMismatch
 from rmqbench.env import RuntimeEnv, load_runtime_env
 from rmqbench.faults.injector import FaultInjector
-from rmqbench.faults.queue_info import QueueInfoUnavailable, queue_info
+from rmqbench.faults.queue_info import QueueInfoUnavailable, prometheus_depth, queue_info
 from rmqbench.faults.toxiproxy import ToxiproxyClient
 from rmqbench.metrics.flags import is_valid, run_flags
 from rmqbench.metrics.load import load_run
@@ -156,11 +158,14 @@ class RunOrchestrator:
         while time.monotonic() < deadline:
             t_poll = time.monotonic()
             try:
-                depth = 0
+                depth = 0.0
                 for qn in queue_names:
                     qi = queue_info(self.env, qn, via_node=home_node, nodes=nodes, timeout_s=0.8)
-                    depth += qi.messages_ready + qi.messages_unacked
-            except QueueInfoUnavailable:
+                    counts = prometheus_depth(qi.leader_or_node, [qn], timeout_s=0.8)  # 1-s counters (DEV-010)
+                    if qn not in counts:
+                        raise QueueInfoUnavailable(f"{qn}: no Prometheus counters on {qi.leader_or_node}")
+                    depth += sum(counts[qn])
+            except (QueueInfoUnavailable, httpx.HTTPError):
                 depth = None
             if depth is not None:
                 streak = streak + 1 if depth == 0 else 0

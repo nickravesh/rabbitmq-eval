@@ -10,3 +10,4 @@ slides/deck.pdf
 .DS_Store
 results/host_info.json
 results/pilot/raw/
+results/pilot/_archive_run1/raw/

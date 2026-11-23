@@ -95,8 +95,9 @@ demo:
 demo-replay:
 	docker exec -it bench rmqbench demo-replay results/demo/latest
 
+BATCH ?= all
 all-experiments:
-	bash scripts/overnight.sh
+	bash scripts/overnight.sh $(BATCH)
 
 archive-raw:
 	bash scripts/archive_raw.sh

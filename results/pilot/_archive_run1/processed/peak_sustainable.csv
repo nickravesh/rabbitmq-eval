@@ -1,0 +1,13 @@
+experiment,series_label,peak_sustainable,first_failing_rate,knee_found
+e2_latency_vs_load_single,classic-single-1024B-3p3c,4000.0,6000.0,True
+e2_latency_vs_load_single,quorum-single-1024B-3p3c,8000.0,,False
+e3_burst_overload_single,classic-single-1024B-3p2c,,3000.0,False
+e3_burst_overload_single,classic-single-1024B-3p3c-burst,2000.0,,False
+e3_burst_overload_single,quorum-single-1024B-3p2c,,3000.0,False
+e3_burst_overload_single,quorum-single-1024B-3p3c-burst,2000.0,,False
+e3_concurrency_single,classic-single-1024B-1p1c,2000.0,,False
+e3_concurrency_single,classic-single-1024B-4p1c,2000.0,,False
+e3_concurrency_single,classic-single-1024B-4p4c,2000.0,,False
+e3_concurrency_single,quorum-single-1024B-1p1c,2000.0,,False
+e3_concurrency_single,quorum-single-1024B-4p1c,2000.0,,False
+e3_concurrency_single,quorum-single-1024B-4p4c,2000.0,,False

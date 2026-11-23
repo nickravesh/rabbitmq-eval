@@ -1,0 +1,236 @@
+{
+  "generated_utc": "2026-11-23T10:22:16Z",
+  "git_commit": null,
+  "n_runs": 38,
+  "experiments": {
+    "e1_peak_throughput_single": {
+      "runs": 12,
+      "ok": 12,
+      "valid": 12,
+      "git_commits": [
+        "e7601b6f32bf9041f9b66bfadcf01b371e881672"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e2_latency_vs_load_single": {
+      "runs": 14,
+      "ok": 14,
+      "valid": 14,
+      "git_commits": [
+        "e7601b6f32bf9041f9b66bfadcf01b371e881672"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e3_burst_overload_single": {
+      "runs": 4,
+      "ok": 4,
+      "valid": 4,
+      "git_commits": [
+        "e7601b6f32bf9041f9b66bfadcf01b371e881672"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e3_concurrency_single": {
+      "runs": 6,
+      "ok": 6,
+      "valid": 6,
+      "git_commits": [
+        "e7601b6f32bf9041f9b66bfadcf01b371e881672"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    },
+    "e3_disk_alarm_single": {
+      "runs": 2,
+      "ok": 2,
+      "valid": 2,
+      "git_commits": [
+        "e7601b6f32bf9041f9b66bfadcf01b371e881672"
+      ],
+      "git_commit_mixture": false,
+      "docker_vm": [
+        "10cpu/8319438848B"
+      ],
+      "docker_vm_drift": false,
+      "unknown_git_commit": 0
+    }
+  },
+  "invalid_runs": [],
+  "failed_runs": [],
+  "drain_incomplete_runs": [],
+  "flagged_runs": [
+    {
+      "run_id": "e2_latency_vs_load_single__c01_4909c02d__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c01_4909c02d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c02_a7332fd7__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c02_a7332fd7/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c03_8972dca5__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c03_8972dca5/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c04_518627aa__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c04_518627aa/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c05_0fcbab1d__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c05_0fcbab1d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c06_40fd1167__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c06_40fd1167/rep1",
+      "status": "ok",
+      "reason": "client_limited;cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c07_42e8291d__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c07_42e8291d/rep1",
+      "status": "ok",
+      "reason": "client_limited;cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c08_b2a91c53__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c08_b2a91c53/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c09_9db39b61__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c09_9db39b61/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c10_93da018b__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c10_93da018b/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c11_efb7f376__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c11_efb7f376/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c12_3f138fdb__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c12_3f138fdb/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c13_041eb18f__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c13_041eb18f/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e2_latency_vs_load_single__c14_5e85a387__r01",
+      "run_dir": "results/pilot/raw/e2_latency_vs_load_single/c14_5e85a387/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_burst_overload_single__c01_3277997c__r01",
+      "run_dir": "results/pilot/raw/e3_burst_overload_single/c01_3277997c/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_burst_overload_single__c02_0089148e__r01",
+      "run_dir": "results/pilot/raw/e3_burst_overload_single/c02_0089148e/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_burst_overload_single__c03_26422269__r01",
+      "run_dir": "results/pilot/raw/e3_burst_overload_single/c03_26422269/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_burst_overload_single__c04_94d6ca84__r01",
+      "run_dir": "results/pilot/raw/e3_burst_overload_single/c04_94d6ca84/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_concurrency_single__c03_92be79c2__r01",
+      "run_dir": "results/pilot/raw/e3_concurrency_single/c03_92be79c2/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_concurrency_single__c04_755a7b32__r01",
+      "run_dir": "results/pilot/raw/e3_concurrency_single/c04_755a7b32/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_concurrency_single__c05_0c219f5a__r01",
+      "run_dir": "results/pilot/raw/e3_concurrency_single/c05_0c219f5a/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_concurrency_single__c06_1b3938c7__r01",
+      "run_dir": "results/pilot/raw/e3_concurrency_single/c06_1b3938c7/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_disk_alarm_single__c01_610d947d__r01",
+      "run_dir": "results/pilot/raw/e3_disk_alarm_single/c01_610d947d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    },
+    {
+      "run_id": "e3_disk_alarm_single__c02_395d785d__r01",
+      "run_dir": "results/pilot/raw/e3_disk_alarm_single/c02_395d785d/rep1",
+      "status": "ok",
+      "reason": "cpu_oversubscribed"
+    }
+  ],
+  "tables": {
+    "runs.csv": 38,
+    "configs.csv": 38,
+    "peak_sustainable.csv": 12,
+    "reliability.csv": 2,
+    "recovery.csv": 2,
+    "perftest.csv": 12,
+    "timeseries.csv": 580,
+    "latency_cdf.csv": 294
+  }
+}

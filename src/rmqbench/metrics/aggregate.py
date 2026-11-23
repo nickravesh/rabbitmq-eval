@@ -42,7 +42,7 @@ RUNS_COLUMNS = [
 # Extra columns kept for traceability (not part of the §6.2 list).
 EXTRA_COLUMNS = ["series_label", "unexpected", "never_recovered", "consume_never_resumed", "outage_censored_s",
                  "outage_start_s", "outage_end_s",
-                 "n_latency", "recv_rate_mean", "perftest_lat_median_us", "git_commit", "docker_vm_ncpu",
+                 "n_latency", "recv_rate_mean", "perftest_coverage", "perftest_lat_median_us", "git_commit", "docker_vm_ncpu",
                  "docker_vm_mem_bytes", "run_dir", "error"]
 
 RELIABILITY_METRICS = ["sent", "acked", "lost", "unknown_delivered", "unknown_undelivered", "duplicates",
@@ -192,17 +192,40 @@ def _perftest_row(run: RunData, run_dir: Path, row: dict[str, Any], flags: list[
         row["error"] = "perftest_timeseries.csv missing"
         return row
     ts = pd.read_csv(ts_path)
-    steady = ts[ts["t_s"] > 15.0]  # per-second rows labelled with the end of their second: seconds 15.. onward
+    rate, sent, coverage = perftest_window_rates(ts)
     size = float(row.get("size_bytes") or 0)
-    rate = float(steady["recv_rate"].mean()) if not steady.empty else None
+    steady = ts[ts["t_s"] > 15.0]
     row["recv_rate_mean"] = rate
     row["consumed_mean"] = rate
     row["consumed_mb_s"] = rate * size / 1e6 if rate is not None else None
-    row["offered_mean"] = float(steady["send_rate"].mean()) if not steady.empty else None
+    row["offered_mean"] = sent
+    row["perftest_coverage"] = coverage
     if "lat_median_us" in steady and steady["lat_median_us"].notna().any():
         row["perftest_lat_median_us"] = float(steady["lat_median_us"].median())
     row.update(_resources(run))
     return row
+
+
+def perftest_window_rates(ts: pd.DataFrame, start_s: float = 15.0) -> tuple[float | None, float | None, float]:
+    """Mean receive/send rate over PerfTest seconds >= start_s (§5.1), weighting each row by the interval it
+    covers (time since the previous row). PerfTest skips rows when its reporter stalls; an unweighted mean
+    would then over-count the rows that were printed (DEV-009). Returns (recv, send, coverage), where
+    coverage = fraction of the window [start_s, last row] with a printed row covering it."""
+    t = ts["t_s"].to_numpy(float)
+    if t.size == 0:
+        return None, None, 0.0
+    prev = np.concatenate([[0.0], t[:-1]])
+    lo = np.maximum(prev, start_s)
+    w = np.clip(t - lo, 0.0, None)
+    mask = (t > start_s) & (w > 0)
+    if not mask.any():
+        return None, None, 0.0
+    w = w[mask]
+    recv = float(np.sum(ts["recv_rate"].to_numpy(float)[mask] * w) / w.sum())
+    send = float(np.sum(ts["send_rate"].to_numpy(float)[mask] * w) / w.sum())
+    rows_in_window = int(mask.sum())
+    coverage = rows_in_window / max(1.0, float(t[mask].max()) - start_s)
+    return recv, send, min(1.0, coverage)
 
 
 def build_runs_table(raw_root: Path | str, collector: "SeriesCollector | None" = None) -> pd.DataFrame:

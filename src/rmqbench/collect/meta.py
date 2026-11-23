@@ -22,7 +22,7 @@ from rmqbench.spec import RunConfig
 
 REPO_ROOT = Path(os.getenv("RMQ_REPO_ROOT", "/app"))
 LIBS = ["aio-pika", "pandas", "numpy", "pyarrow", "pydantic", "typer", "httpx", "docker", "matplotlib", "rich", "PyYAML"]
-CONF_FILES = ["90-bench-base.conf", "91-bench-cluster.conf"]
+CONF_FILES = ["90-bench-base.conf", "91-bench-cluster.conf", "advanced.config"]
 
 
 def _git_info() -> tuple[str | None, bool | None]:

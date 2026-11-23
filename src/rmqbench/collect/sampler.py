@@ -187,7 +187,11 @@ class Sampler:
         return list(self.nodes)
 
     def _sample_step(self, t_ns: int, client: httpx.Client) -> None:
-        """Query the management API: every queue, then every node, via the first node that answers."""
+        """Every queue: leader/consumers from the management API (first node that answers), depth from
+        the leader's Prometheus endpoint (1-s counters; DEV-010). Then every node via /api/nodes."""
+        from rmqbench.faults.queue_info import prometheus_depth
+
+        depth_cache: dict[str, dict[str, tuple[float, float]]] = {}
         for q in self.queues:
             done = False
             for node in self._node_order():
@@ -198,17 +202,21 @@ class Sampler:
                 if resp.status_code != 200:
                     continue
                 data = resp.json()
-                raw = data.get("leader") or data.get("node") or ""
-                leader = raw.split("@")[-1]
-                ready = data.get("messages_ready")
-                unacked = data.get("messages_unacknowledged")
-                if ready is None or unacked is None:
-                    # Stats not yet available (e.g. queue leader just moved): not a usable sample.
+                leader = (data.get("leader") or data.get("node") or "").split("@")[-1]
+                if not leader:
                     continue
+                if leader not in depth_cache:
+                    try:
+                        depth_cache[leader] = prometheus_depth(leader, self.queues, self.HTTP_TIMEOUT_S, client)
+                    except Exception:
+                        depth_cache[leader] = {}
+                d = depth_cache[leader].get(q)
+                if d is None:
+                    break  # leader not answering: an honest gap (ok=False), never a stale value
                 self._preferred_node = node
                 self.record_queue_sample(
-                    t_ns=t_ns, ok=True, via_node=node, queue=q, leader_or_node=leader,
-                    messages_ready=float(ready), messages_unacked=float(unacked),
+                    t_ns=t_ns, ok=True, via_node=leader, queue=q, leader_or_node=leader,
+                    messages_ready=d[0], messages_unacked=d[1],
                     consumers=float(data.get("consumers", 0)),
                 )
                 done = True
