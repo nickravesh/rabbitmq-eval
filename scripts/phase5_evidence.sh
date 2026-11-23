@@ -3,7 +3,9 @@
 # Run with the cluster topology up (the single-node fault pilots are read from results/pilot/raw).
 set -u
 OUT=docs/evidence/phase-5.txt
-BENCH=(docker exec -e "RMQ_GIT_COMMIT=$(git rev-parse HEAD)" -e "RMQ_GIT_DIRTY=$(git status --porcelain | grep -q . && echo 1 || echo 0)" bench)
+# git state is taken before this script writes its output file (which would otherwise make the tree dirty)
+DIRTY=$(git status --porcelain | grep -q . && echo yes || echo no)
+BENCH=(docker exec -e "RMQ_GIT_COMMIT=$(git rev-parse HEAD)" -e "RMQ_GIT_DIRTY=$([ "$DIRTY" = yes ] && echo 1 || echo 0)" bench)
 P=results/pilot/processed
 FAULT_SPECS="experiments/e5_broker_crash_single.yaml experiments/e6_leader_kill_cluster3.yaml experiments/e6_quorum_loss_cluster3.yaml experiments/e7_consumer_crash_single.yaml"
 section() { printf '\n==================== %s ====================\n$ %s\n' "$1" "$2" >> "$OUT"; }
@@ -13,7 +15,7 @@ py() { local title="$1" code="$2"; section "$title" "python: $code"; "${BENCH[@]
 {
   echo "Phase 5 evidence - fault experiments E5-E7 and cluster pilots (specs, one-rep pilots, figures)"
   echo "generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "git HEAD:  $(git rev-parse HEAD)  dirty=$(git status --porcelain | grep -q . && echo yes || echo no)"
+  echo "git HEAD:  $(git rev-parse HEAD)  dirty=$DIRTY"
 } > "$OUT"
 
 run "1. git log" git log --oneline -8
