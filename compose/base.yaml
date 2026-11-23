@@ -33,6 +33,8 @@ services:
       - ./experiments:/app/experiments:ro
       - ./results:/app/results
       - ./scripts:/app/scripts
+      - ./slides:/app/slides
+      - ./tools:/app/tools
       - ./docs:/app/docs
       - ./pyproject.toml:/app/pyproject.toml:ro
       - ./compose:/app/compose:ro

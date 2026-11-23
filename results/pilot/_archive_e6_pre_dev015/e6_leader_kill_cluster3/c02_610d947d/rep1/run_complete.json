@@ -1,9 +1,0 @@
-{
-  "status": "ok",
-  "flags": [
-    "drain_incomplete",
-    "cpu_oversubscribed"
-  ],
-  "drain_status": "timeout",
-  "valid": true
-}

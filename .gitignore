@@ -11,3 +11,7 @@ slides/deck.pdf
 results/host_info.json
 results/pilot/raw/
 results/pilot/_archive_run1/raw/
+results/pilot/_archive_e6_pre_dev015/
+results/demo/*/
+results/demo/latest
+results/archive/

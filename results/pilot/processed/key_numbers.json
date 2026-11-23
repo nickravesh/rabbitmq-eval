@@ -1,0 +1,890 @@
+{
+  "generated_utc": "2026-11-23T15:12:56Z",
+  "git_commit": "af1edb6860dc5aaef3a7237139ba1badb3c0f0f1",
+  "processed": "results/pilot/processed",
+  "reference": "results/processed",
+  "numbers": {
+    "e1.single.classic_persistent_128B.msg_s": {
+      "value": 45013.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=True, size_bytes=128].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_persistent_1024B.msg_s": {
+      "value": 38548.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=True, size_bytes=1024].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_persistent_16384B.msg_s": {
+      "value": 20404.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=True, size_bytes=16384].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_persistent_131072B.msg_s": {
+      "value": 5576.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=True, size_bytes=131072].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_transient_128B.msg_s": {
+      "value": 49739.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=False, size_bytes=128].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_transient_1024B.msg_s": {
+      "value": 39723.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=False, size_bytes=1024].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_transient_16384B.msg_s": {
+      "value": 10401.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=False, size_bytes=16384].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.classic_transient_131072B.msg_s": {
+      "value": 8535.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=False, size_bytes=131072].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.quorum_persistent_128B.msg_s": {
+      "value": 28773.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=quorum, persistent=True, size_bytes=128].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.quorum_persistent_1024B.msg_s": {
+      "value": 20559.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=quorum, persistent=True, size_bytes=1024].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.quorum_persistent_16384B.msg_s": {
+      "value": 11679.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=quorum, persistent=True, size_bytes=16384].recv_rate_median",
+      "n": 1
+    },
+    "e1.single.quorum_persistent_131072B.msg_s": {
+      "value": 2794.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=quorum, persistent=True, size_bytes=131072].recv_rate_median",
+      "n": 1
+    },
+    "e1.cluster3.quorum_persistent_128B.msg_s": {
+      "value": 11188.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_cluster3, queue_type=quorum, size_bytes=128].recv_rate_median",
+      "n": 1
+    },
+    "e1.cluster3.quorum_persistent_1024B.msg_s": {
+      "value": 8658.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_cluster3, queue_type=quorum, size_bytes=1024].recv_rate_median",
+      "n": 1
+    },
+    "e1.cluster3.quorum_persistent_16384B.msg_s": {
+      "value": 3684.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_cluster3, queue_type=quorum, size_bytes=16384].recv_rate_median",
+      "n": 1
+    },
+    "e1.cluster3.quorum_persistent_131072B.msg_s": {
+      "value": 1022.0,
+      "unit": "msg/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_cluster3, queue_type=quorum, size_bytes=131072].recv_rate_median",
+      "n": 1
+    },
+    "e1.classic_over_quorum_1KB": {
+      "value": 1.87,
+      "unit": "x",
+      "source": "derived: e1.single.classic_persistent_1024B / e1.single.quorum_persistent_1024B",
+      "n": null
+    },
+    "e1.cluster3_over_single_quorum_1KB_pct": {
+      "value": 42.0,
+      "unit": "%",
+      "source": "derived: 100 * e1.cluster3.quorum_persistent_1024B / e1.single.quorum_persistent_1024B",
+      "n": null
+    },
+    "e1.single.classic_persistent_128KB.mb_s": {
+      "value": 731.0,
+      "unit": "MB/s",
+      "source": "perftest.csv[experiment=e1_peak_throughput_single, queue_type=classic, persistent=True, size_bytes=131072].mb_s_median",
+      "n": 1
+    },
+    "e2.classic_single.peak_sustainable_msg_s": {
+      "value": 8000.0,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=classic-single-1024B-3p3c].peak_sustainable",
+      "n": null
+    },
+    "e2.classic_single.first_failing_msg_s": {
+      "value": null,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=classic-single-1024B-3p3c].first_failing_rate",
+      "n": null
+    },
+    "e2.classic_single.knee_found": {
+      "value": false,
+      "unit": "bool",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=classic-single-1024B-3p3c].knee_found",
+      "n": null
+    },
+    "e2.quorum_single.peak_sustainable_msg_s": {
+      "value": 8000.0,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=quorum-single-1024B-3p3c].peak_sustainable",
+      "n": null
+    },
+    "e2.quorum_single.first_failing_msg_s": {
+      "value": null,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=quorum-single-1024B-3p3c].first_failing_rate",
+      "n": null
+    },
+    "e2.quorum_single.knee_found": {
+      "value": false,
+      "unit": "bool",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_single, series_label=quorum-single-1024B-3p3c].knee_found",
+      "n": null
+    },
+    "e2.quorum_cluster3.peak_sustainable_msg_s": {
+      "value": 1000.0,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_cluster3, series_label=quorum-cluster3-1024B-3p3c].peak_sustainable",
+      "n": null
+    },
+    "e2.quorum_cluster3.first_failing_msg_s": {
+      "value": 2000.0,
+      "unit": "msg/s",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_cluster3, series_label=quorum-cluster3-1024B-3p3c].first_failing_rate",
+      "n": null
+    },
+    "e2.quorum_cluster3.knee_found": {
+      "value": true,
+      "unit": "bool",
+      "source": "peak_sustainable.csv[experiment=e2_latency_vs_load_cluster3, series_label=quorum-cluster3-1024B-3p3c].knee_found",
+      "n": null
+    },
+    "e2.classic_single.1000.p50_ms": {
+      "value": 0.6,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=1000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.classic_single.1000.p99_ms": {
+      "value": 2.11,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=1000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.classic_single.2000.p50_ms": {
+      "value": 0.33,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=2000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.classic_single.2000.p99_ms": {
+      "value": 9.82,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=2000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.classic_single.8000.p50_ms": {
+      "value": 0.55,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=8000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.classic_single.8000.p99_ms": {
+      "value": 25.02,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=classic, rate_total_target=8000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.1000.p50_ms": {
+      "value": 0.7,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=1000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.1000.p99_ms": {
+      "value": 1.48,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=1000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.2000.p50_ms": {
+      "value": 0.5,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=2000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.2000.p99_ms": {
+      "value": 7.53,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=2000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.8000.p50_ms": {
+      "value": 1.77,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=8000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_single.8000.p99_ms": {
+      "value": 60.38,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_single, queue_type=quorum, rate_total_target=8000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.1000.p50_ms": {
+      "value": 1.06,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=1000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.1000.p99_ms": {
+      "value": 17.52,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=1000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.2000.p50_ms": {
+      "value": 2.94,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=2000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.2000.p99_ms": {
+      "value": 1042.42,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=2000.0].p99_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.8000.p50_ms": {
+      "value": 173.88,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=8000.0].p50_ms_median",
+      "n": 1
+    },
+    "e2.quorum_cluster3.8000.p99_ms": {
+      "value": 5708.15,
+      "unit": "ms",
+      "source": "configs.csv[experiment=e2_latency_vs_load_cluster3, queue_type=quorum, rate_total_target=8000.0].p99_ms_median",
+      "n": 1
+    },
+    "e3.burst.classic.p99_ms": {
+      "value": 22.4,
+      "unit": "ms",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=burst-classic].p99_ms",
+      "n": null
+    },
+    "e3.overload.classic.consumed_msg_s": {
+      "value": 982.0,
+      "unit": "msg/s",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=overload-classic].consumed_mean",
+      "n": null
+    },
+    "e3.overload.classic.p99_s": {
+      "value": 50570.0,
+      "unit": "ms",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=overload-classic].p99_ms",
+      "n": null
+    },
+    "e3.disk_alarm.classic.outage_s": {
+      "value": 20.3,
+      "unit": "s",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=classic-disk-alarm].outage_s",
+      "n": null
+    },
+    "e3.disk_alarm.classic.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=classic-disk-alarm].lost",
+      "n": null
+    },
+    "e3.disk_alarm.classic.unknown": {
+      "value": 4334.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=classic-disk-alarm].unknown",
+      "n": null
+    },
+    "e3.burst.quorum.p99_ms": {
+      "value": 45.9,
+      "unit": "ms",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=burst-quorum].p99_ms",
+      "n": null
+    },
+    "e3.overload.quorum.consumed_msg_s": {
+      "value": 980.0,
+      "unit": "msg/s",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=overload-quorum].consumed_mean",
+      "n": null
+    },
+    "e3.overload.quorum.p99_s": {
+      "value": 50853.0,
+      "unit": "ms",
+      "source": "runs.csv[experiment=e3_burst_overload_single, label=overload-quorum].p99_ms",
+      "n": null
+    },
+    "e3.disk_alarm.quorum.outage_s": {
+      "value": 20.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=quorum-disk-alarm].outage_s",
+      "n": null
+    },
+    "e3.disk_alarm.quorum.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=quorum-disk-alarm].lost",
+      "n": null
+    },
+    "e3.disk_alarm.quorum.unknown": {
+      "value": 4023.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e3_disk_alarm_single, label=quorum-disk-alarm].unknown",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.outage_s": {
+      "value": 21.6,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].outage_s",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].lost",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.client_reconnect_s": {
+      "value": 21.6,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].client_reconnect_s",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.unknown": {
+      "value": 17.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].unknown",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].duplicates",
+      "n": null
+    },
+    "e5.classic_persistent_confirms.t_recovered_s": {
+      "value": 22.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_True].t_recovered_s",
+      "n": null
+    },
+    "e5.classic_persistent_noconfirms.lost_unconfirmed_mode": {
+      "value": 4.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_False].lost_unconfirmed_mode",
+      "n": null
+    },
+    "e5.classic_persistent_noconfirms.client_reconnect_s": {
+      "value": 21.9,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_False].client_reconnect_s",
+      "n": null
+    },
+    "e5.classic_persistent_noconfirms.unknown": {
+      "value": 14.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_False].unknown",
+      "n": null
+    },
+    "e5.classic_persistent_noconfirms.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_False].duplicates",
+      "n": null
+    },
+    "e5.classic_persistent_noconfirms.t_recovered_s": {
+      "value": 22.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_True-confirms_False].t_recovered_s",
+      "n": null
+    },
+    "e5.classic_transient_confirms.outage_s": {
+      "value": 22.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].outage_s",
+      "n": null
+    },
+    "e5.classic_transient_confirms.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].lost",
+      "n": null
+    },
+    "e5.classic_transient_confirms.client_reconnect_s": {
+      "value": 22.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].client_reconnect_s",
+      "n": null
+    },
+    "e5.classic_transient_confirms.unknown": {
+      "value": 20.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].unknown",
+      "n": null
+    },
+    "e5.classic_transient_confirms.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].duplicates",
+      "n": null
+    },
+    "e5.classic_transient_confirms.t_recovered_s": {
+      "value": 23.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_True].t_recovered_s",
+      "n": null
+    },
+    "e5.classic_transient_noconfirms.lost_unconfirmed_mode": {
+      "value": 4.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_False].lost_unconfirmed_mode",
+      "n": null
+    },
+    "e5.classic_transient_noconfirms.client_reconnect_s": {
+      "value": 22.2,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_False].client_reconnect_s",
+      "n": null
+    },
+    "e5.classic_transient_noconfirms.unknown": {
+      "value": 14.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_False].unknown",
+      "n": null
+    },
+    "e5.classic_transient_noconfirms.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_False].duplicates",
+      "n": null
+    },
+    "e5.classic_transient_noconfirms.t_recovered_s": {
+      "value": 23.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=classic-persistent_False-confirms_False].t_recovered_s",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.outage_s": {
+      "value": 21.8,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].outage_s",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].lost",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.client_reconnect_s": {
+      "value": 21.6,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].client_reconnect_s",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.unknown": {
+      "value": 15.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].unknown",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.duplicates": {
+      "value": 1.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].duplicates",
+      "n": null
+    },
+    "e5.quorum_persistent_confirms.t_recovered_s": {
+      "value": 22.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_True].t_recovered_s",
+      "n": null
+    },
+    "e5.quorum_persistent_noconfirms.lost_unconfirmed_mode": {
+      "value": 4.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_False].lost_unconfirmed_mode",
+      "n": null
+    },
+    "e5.quorum_persistent_noconfirms.client_reconnect_s": {
+      "value": 21.9,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_False].client_reconnect_s",
+      "n": null
+    },
+    "e5.quorum_persistent_noconfirms.unknown": {
+      "value": 11.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_False].unknown",
+      "n": null
+    },
+    "e5.quorum_persistent_noconfirms.duplicates": {
+      "value": 1.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_False].duplicates",
+      "n": null
+    },
+    "e5.quorum_persistent_noconfirms.t_recovered_s": {
+      "value": 22.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e5_broker_crash_single, label=quorum-persistent_True-confirms_False].t_recovered_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.outage_s": {
+      "value": 4.7,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].outage_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.outage_start_s": {
+      "value": 56.4,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].outage_start_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.t_publish_resumed_s": {
+      "value": 61.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].t_publish_resumed_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.t_consume_resumed_s": {
+      "value": 58.6,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].t_consume_resumed_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.t_recovered_s": {
+      "value": 61.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].t_recovered_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.t_drained_s": {
+      "value": 63.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].t_drained_s",
+      "n": null
+    },
+    "e6.leader_kill.quorum.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].lost",
+      "n": null
+    },
+    "e6.leader_kill.quorum.unknown": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].unknown",
+      "n": null
+    },
+    "e6.leader_kill.quorum.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].duplicates",
+      "n": null
+    },
+    "e6.leader_kill.quorum.fault_invisible": {
+      "value": 0.0,
+      "unit": "bool",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=quorum-kill-home-node].fault_invisible",
+      "n": null
+    },
+    "e6.leader_kill.classic.outage_s": {
+      "value": 32.3,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].outage_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.outage_start_s": {
+      "value": 0.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].outage_start_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.t_publish_resumed_s": {
+      "value": 32.3,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].t_publish_resumed_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.t_consume_resumed_s": {
+      "value": 32.3,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].t_consume_resumed_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.t_recovered_s": {
+      "value": 33.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].t_recovered_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.t_drained_s": {
+      "value": 0.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].t_drained_s",
+      "n": null
+    },
+    "e6.leader_kill.classic.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].lost",
+      "n": null
+    },
+    "e6.leader_kill.classic.unknown": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].unknown",
+      "n": null
+    },
+    "e6.leader_kill.classic.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].duplicates",
+      "n": null
+    },
+    "e6.leader_kill.classic.fault_invisible": {
+      "value": 0.0,
+      "unit": "bool",
+      "source": "runs.csv[experiment=e6_leader_kill_cluster3, label=classic-kill-home-node].fault_invisible",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.outage_s": {
+      "value": 32.3,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].outage_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.outage_start_s": {
+      "value": 0.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].outage_start_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.t_publish_resumed_s": {
+      "value": 32.4,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].t_publish_resumed_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.t_consume_resumed_s": {
+      "value": 32.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].t_consume_resumed_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.t_recovered_s": {
+      "value": 32.0,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].t_recovered_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.t_drained_s": {
+      "value": 104.1,
+      "unit": "s",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].t_drained_s",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].lost",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.unknown": {
+      "value": 22006.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].unknown",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].duplicates",
+      "n": null
+    },
+    "e6.quorum_loss.quorum.fault_invisible": {
+      "value": 0.0,
+      "unit": "bool",
+      "source": "runs.csv[experiment=e6_quorum_loss_cluster3, label=quorum-quorum-loss].fault_invisible",
+      "n": null
+    },
+    "e7.classic.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=classic-consumer-crash].lost",
+      "n": null
+    },
+    "e7.classic.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=classic-consumer-crash].duplicates",
+      "n": null
+    },
+    "e7.classic.redelivered_rows": {
+      "value": 100.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=classic-consumer-crash].redelivered_rows",
+      "n": null
+    },
+    "e7.classic.prefetch": {
+      "value": 100.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=classic-consumer-crash].prefetch",
+      "n": null
+    },
+    "e7.classic.fault_invisible": {
+      "value": 1.0,
+      "unit": "bool",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=classic-consumer-crash].fault_invisible",
+      "n": null
+    },
+    "e7.quorum.lost": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=quorum-consumer-crash].lost",
+      "n": null
+    },
+    "e7.quorum.duplicates": {
+      "value": 0.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=quorum-consumer-crash].duplicates",
+      "n": null
+    },
+    "e7.quorum.redelivered_rows": {
+      "value": 100.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=quorum-consumer-crash].redelivered_rows",
+      "n": null
+    },
+    "e7.quorum.prefetch": {
+      "value": 100.0,
+      "unit": "messages",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=quorum-consumer-crash].prefetch",
+      "n": null
+    },
+    "e7.quorum.fault_invisible": {
+      "value": 1.0,
+      "unit": "bool",
+      "source": "runs.csv[experiment=e7_consumer_crash_single, label=quorum-consumer-crash].fault_invisible",
+      "n": null
+    },
+    "all.runs": {
+      "value": 60,
+      "unit": "runs",
+      "source": "runs.csv: row count",
+      "n": null
+    },
+    "all.valid_runs": {
+      "value": 60,
+      "unit": "runs",
+      "source": "runs.csv: valid == True",
+      "n": null
+    },
+    "all.lost_total": {
+      "value": 0,
+      "unit": "messages",
+      "source": "runs.csv: sum(lost) over valid runs (null lost excluded)",
+      "n": null
+    },
+    "all.experiments": {
+      "value": 11,
+      "unit": "experiments",
+      "source": "runs.csv: distinct experiment",
+      "n": null
+    },
+    "crosscheck.CC1_classic.harness_consumed_mean": {
+      "value": 2000.0,
+      "unit": "msg/s",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC1.harness_consumed_mean",
+      "n": null
+    },
+    "crosscheck.CC1_classic.perftest_recv_rate": {
+      "value": 2001.0,
+      "unit": "msg/s",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC1.perftest_recv_rate",
+      "n": null
+    },
+    "crosscheck.CC1_classic.harness_p50_ms": {
+      "value": 0.346125,
+      "unit": "ms",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC1.harness_p50_ms",
+      "n": null
+    },
+    "crosscheck.CC1_classic.perftest_p50_ms": {
+      "value": 0.151,
+      "unit": "ms",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC1.perftest_p50_ms",
+      "n": null
+    },
+    "crosscheck.CC1_classic.pass": {
+      "value": true,
+      "unit": "bool",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC1.pass",
+      "n": null
+    },
+    "crosscheck.CC2_quorum.harness_consumed_mean": {
+      "value": 1999.9833333333333,
+      "unit": "msg/s",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC2.harness_consumed_mean",
+      "n": null
+    },
+    "crosscheck.CC2_quorum.perftest_recv_rate": {
+      "value": 2000.9565217391305,
+      "unit": "msg/s",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC2.perftest_recv_rate",
+      "n": null
+    },
+    "crosscheck.CC2_quorum.harness_p50_ms": {
+      "value": 0.571916,
+      "unit": "ms",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC2.harness_p50_ms",
+      "n": null
+    },
+    "crosscheck.CC2_quorum.perftest_p50_ms": {
+      "value": 0.283,
+      "unit": "ms",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC2.perftest_p50_ms",
+      "n": null
+    },
+    "crosscheck.CC2_quorum.pass": {
+      "value": true,
+      "unit": "bool",
+      "source": "crosscheck.evaluate(results/processed/runs.csv).CC2.pass",
+      "n": null
+    },
+    "crosscheck.harness_ceiling_ratio": {
+      "value": 0.21,
+      "unit": "ratio",
+      "source": "crosscheck.evaluate: ceiling.ratio",
+      "n": null
+    },
+    "calibration.max_clean_rate_per_producer": {
+      "value": 8000.0,
+      "unit": "msg/s",
+      "source": "calibration.json: max_clean_rate_per_producer",
+      "n": null
+    }
+  }
+}

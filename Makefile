@@ -82,6 +82,7 @@ crosscheck:
 
 analyze:
 	$(BENCH) rmqbench analyze
+	$(BENCH) rmqbench key-numbers --processed results/processed
 
 figures:
 	$(BENCH) rmqbench figures
@@ -99,8 +100,9 @@ BATCH ?= all
 all-experiments:
 	bash scripts/overnight.sh $(BATCH)
 
+RAW ?= results/raw
 archive-raw:
-	bash scripts/archive_raw.sh
+	bash scripts/archive_raw.sh $(RAW)
 
 reproduce-quick:
 	$(MAKE) init build up-single smoke up-cluster smoke-cluster analyze figures
@@ -134,3 +136,5 @@ pilot-cluster:
 pilot-analyze:
 	$(BENCH) rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
 	$(BENCH) rmqbench figures --processed results/pilot/processed --out results/pilot/figures
+	$(BENCH) rmqbench key-numbers --processed results/pilot/processed
+	$(BENCH) rmqbench numbers-md --key-numbers results/pilot/processed/key_numbers.json --out slides/numbers.md

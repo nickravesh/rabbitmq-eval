@@ -224,6 +224,38 @@ def figures(
         typer.echo(f"  {row['figure']}: {row['status']}")
 
 
+@app.command(name="key-numbers")
+def key_numbers_cmd(
+    processed: str = typer.Option("results/processed", help="Processed tables of the results of record"),
+    reference: str = typer.Option("results/processed", help="Tables holding the cross-check runs"),
+    calibration: str = typer.Option("results/calibration.json", help="Calibration file"),
+    out: str = typer.Option(None, help="Output file (default <processed>/key_numbers.json)"),
+) -> None:
+    """Every number quoted on the slides, with its source cell (§6.5) -> key_numbers.json."""
+    from rmqbench.key_numbers import write_key_numbers
+
+    payload = write_key_numbers(Path(processed), Path(out) if out else None, Path(reference), Path(calibration))
+    nums = payload["numbers"]
+    missing = [k for k, e in nums.items() if e["value"] is None]
+    typer.echo(f"key numbers: {len(nums)} ({len(missing)} null) -> {out or Path(processed) / 'key_numbers.json'}")
+
+
+@app.command(name="numbers-md")
+def numbers_md_cmd(
+    key_numbers: str = typer.Option("results/processed/key_numbers.json", help="key_numbers.json"),
+    out: str = typer.Option("slides/numbers.md", help="Generated markdown table"),
+) -> None:
+    """key_numbers.json -> slides/numbers.md (generated, never hand-typed; §6.5)."""
+    import json
+
+    from rmqbench.key_numbers import numbers_markdown
+
+    payload = json.loads(Path(key_numbers).read_text())
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(numbers_markdown(payload), encoding="utf-8")
+    typer.echo(f"wrote {out} ({len(payload['numbers'])} numbers)")
+
+
 @app.command()
 def demo(
     spec: str = typer.Argument(..., help="Path to demo experiment spec YAML"),
