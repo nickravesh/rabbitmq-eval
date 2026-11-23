@@ -94,11 +94,14 @@ slides:
 	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.pdf --allow-local-files
 	docker run --rm -v "$$PWD":/home/marp/app $(MARP_IMAGE) slides/deck.md --theme-set slides/theme.css -o slides/deck.html --allow-local-files
 
+# -it only with a terminal; without one the fault fires on schedule (pre_fault_s) instead of on ENTER.
+TTY = `test -t 0 && echo -it`
 demo:
-	docker exec -it bench rmqbench demo experiments/demo_failover_cluster3.yaml
+	docker exec $(TTY) -e RMQ_GIT_COMMIT=$(GIT_COMMIT) -e RMQ_GIT_DIRTY=$(GIT_DIRTY) bench rmqbench demo experiments/demo_failover_cluster3.yaml
 
+# Fallback tier 1: needs only the bench container (brokers may be stopped).
 demo-replay:
-	docker exec -it bench rmqbench demo-replay results/demo/latest
+	docker exec $(TTY) bench rmqbench demo-replay results/demo/latest
 
 BATCH ?= all
 all-experiments:

@@ -211,7 +211,8 @@ def load_run(run_dir: Path | str) -> RunData:
         {"t_ns": "int64", "role": "object", "worker_id": "int64", "cpu_pct": "float64", "inflight": "float64",
          "sent": "float64", "acked": "float64", "nacked": "float64", "unknown": "float64",
          "blocked_ms": "float64", "pacer_lag_ms_max": "float64", "loop_lag_ms_p99": "float64",
-         "skipped_slots": "float64", "delivered": "float64", "ack_failed": "float64", "link_state": "object"}
+         "skipped_slots": "float64", "delivered": "float64", "ack_failed": "float64", "link_state": "object",
+         "redelivered": "float64", "lat_p50_ms": "float64", "lat_p99_ms": "float64"}
     )
     return RunData(run_id=run_id, meta=meta, events=events, pub=pub, deliv=deliv,
                    queue=queue, node=node, container=container, workers=workers)

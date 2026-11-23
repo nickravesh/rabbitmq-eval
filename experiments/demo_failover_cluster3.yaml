@@ -1,0 +1,29 @@
+name: demo_failover_cluster3
+description: "Live demo (§6.7): kill the quorum-queue leader (rabbit3) on ENTER while 2000 msg/s flow; restart it 25 s later"
+tool: harness
+topology: cluster3
+core: false
+reps: 1
+seed: 20261121
+cooldown_s: 0
+queue: { type: quorum, count: 1, home_node: rabbit3 }
+workload:
+  producers: 2
+  consumers: 2
+  rate_total: 2000
+  size_bytes: 1024
+  pattern: steady
+  confirms: true
+  persistent: true
+  max_inflight: 2000
+  prefetch: 100
+  ack: manual
+  client_nodes: { producers: [rabbit1, rabbit2, rabbit3], consumers: [rabbit2, rabbit1, rabbit3] }
+phases: { warmup_s: 5, pre_fault_s: 20, post_fault_s: 40, drain_timeout_s: 60 }
+fault:
+  name: kill-leader
+  trigger: manual
+  steps:
+    - { at_s: 0,  action: kill,  target: home }
+    - { at_s: 25, action: start, target: home }
+label: "demo-{queue.type}-{fault.name}"

@@ -114,6 +114,7 @@ async def consumer_main(cfg: ConsumerConfig, ctl: WorkerControl) -> None:
             redelivered=bool(message.redelivered),
         )
         stats.delivered += 1
+        stats.record_delivery((t_recv_ns - header.t_send_ns) / 1e6, bool(message.redelivered))
 
         # Processing sleep
         if cfg.processing_ms > 0 and not ctl.drain_event.is_set():

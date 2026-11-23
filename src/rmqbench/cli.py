@@ -278,18 +278,26 @@ def render_deck_cmd(
 
 @app.command()
 def demo(
-    spec: str = typer.Argument(..., help="Path to demo experiment spec YAML"),
+    spec: str = typer.Argument("experiments/demo_failover_cluster3.yaml", help="Demo experiment spec"),
+    auto: bool = typer.Option(False, "--auto", help="Fire the fault at pre_fault_s without waiting for ENTER"),
+    out: str = typer.Option("results/demo", help="Demo results root (results/demo/<utc>/, latest symlink)"),
 ) -> None:
-    """Run live terminal dashboard demo."""
-    typer.echo(f"Starting live demo with spec: {spec}")
+    """Live demo (§6.7): run the spec with a terminal dashboard; ENTER fires the fault."""
+    from rmqbench.demo import run_live
+
+    run_live(spec, Path(out), auto=auto)
 
 
 @app.command(name="demo-replay")
 def demo_replay(
-    path: str = typer.Argument(..., help="Path to run result folder to replay"),
+    path: str = typer.Argument("results/demo/latest", help="Recorded run directory"),
+    speed: float = typer.Option(1.0, help="Replay speed factor"),
+    no_pause: bool = typer.Option(False, "--no-pause", help="Do not wait for ENTER at the fault"),
 ) -> None:
-    """Replay past benchmark run in terminal dashboard."""
-    typer.echo(f"Replaying demo from: {path}")
+    """Fallback tier 1 (§6.7): re-render the dashboard of a recorded demo run; needs no broker."""
+    from rmqbench.demo import run_replay
+
+    run_replay(Path(path), speed=speed, pause_at_fault=False if no_pause else None)
 
 
 if __name__ == "__main__":

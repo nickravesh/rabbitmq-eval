@@ -10,6 +10,7 @@ import multiprocessing as mp
 import os
 from pathlib import Path
 import socket
+import threading
 import time
 import traceback
 from typing import Any
@@ -116,6 +117,9 @@ def _worker_counters(run_dir: Path, unexpected_by_consumer: list[int]) -> dict[s
     return out
 
 
+MANUAL_TRIGGER_TIMEOUT_S = 60.0  # §4.1: a manual trigger fires by itself after pre_fault_s + 60 s
+
+
 class RunOrchestrator:
     """Manages pre-flight reset, warmup, measurement, drain, and log flush per §2.6."""
 
@@ -138,6 +142,9 @@ class RunOrchestrator:
 
         self.results_dir = Path(results_dir)
         self.cooldown_s = cooldown_s
+        # fault.trigger == "manual" (live demo, §6.7): the fault fires when this event is set (ENTER),
+        # never before pre_fault_s, and by itself at pre_fault_s + MANUAL_TRIGGER_TIMEOUT_S.
+        self.fault_trigger: threading.Event | None = None
 
     def _drain(
         self,
@@ -425,6 +432,13 @@ class RunOrchestrator:
                     now_ns = time.monotonic_ns()
                     if t_fault_sched_ns > now_ns:
                         time.sleep((t_fault_sched_ns - now_ns) / 1e9)
+                    if item.config.fault.trigger == "manual":
+                        trig = self.fault_trigger
+                        deadline_s = MANUAL_TRIGGER_TIMEOUT_S
+                        if trig is not None:
+                            trig.wait(timeout=deadline_s)
+                        else:
+                            time.sleep(deadline_s)
 
                     injector = FaultInjector(
                         env=self.env,

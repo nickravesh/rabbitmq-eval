@@ -27,6 +27,11 @@ WORKER_STATS_COLUMNS = [
     "delivered",
     "ack_failed",
     "link_state",
+    # consumers only (for the live demo dashboard, §6.7): cumulative redelivered deliveries and the
+    # nearest-rank p50/p99 end-to-end latency of the deliveries received in this 1-s interval
+    "redelivered",
+    "lat_p50_ms",
+    "lat_p99_ms",
 ]
 
 
@@ -38,6 +43,11 @@ def nearest_rank_p99(values: list[float]) -> float:
     idx = math.ceil(0.99 * len(sorted_v)) - 1
     idx = max(0, min(idx, len(sorted_v) - 1))
     return sorted_v[idx]
+
+
+def _nearest_rank(values: list[float], q: float) -> float:
+    v = sorted(values)
+    return v[max(0, min(len(v) - 1, math.ceil(q * len(v)) - 1))]
 
 
 class WorkerStats:
@@ -114,6 +124,8 @@ class WorkerStats:
         self.delivered: float = 0.0
         self.ack_failed: float = 0.0
         self.link_state: str = "DOWN"
+        self.redelivered: float = 0.0
+        self._lat_ms: list[float] = []
 
         # Background probe & writer state
         self._lag_samples: list[float] = []
@@ -164,7 +176,16 @@ class WorkerStats:
                 delivered,
                 ack_failed,
                 link_state,
+                "",
+                "",
+                "",
             ])
+
+    def record_delivery(self, latency_ms: float, redelivered: bool) -> None:
+        """Consumer hook: one delivery (feeds the per-interval latency and the redelivered counter)."""
+        self._lat_ms.append(latency_ms)
+        if redelivered:
+            self.redelivered += 1
 
     async def _probe_loop(self) -> None:
         """Loop-lag probe: await sleep(0.01) repeatedly, recording lag."""
@@ -200,6 +221,9 @@ class WorkerStats:
             loop_lag_p99 = nearest_rank_p99(samples)
 
             t_now = time.monotonic_ns()
+            lat_samples, self._lat_ms = self._lat_ms, []
+            lat = (["", ""] if not lat_samples
+                   else [round(_nearest_rank(lat_samples, 0.50), 3), round(_nearest_rank(lat_samples, 0.99), 3)])
 
             if self.role == "producer":
                 row = [
@@ -219,6 +243,7 @@ class WorkerStats:
                     "",  # delivered empty for producers
                     "",  # ack_failed empty for producers
                     self.link_state,
+                    "", "", "",  # consumer-only columns
                 ]
             else:
                 row = [
@@ -238,6 +263,8 @@ class WorkerStats:
                     self.delivered,
                     self.ack_failed,
                     self.link_state,
+                    self.redelivered,
+                    *lat,
                 ]
 
             with self.output_file.open("a", newline="", encoding="utf-8") as f:
