@@ -1,9 +1,10 @@
 Phase 7 evidence - slides, demo, documentation, fresh-clone reproduction
-generated: 2026-11-23T15:46:36Z
-git HEAD:  2fe5d8c5ee15ac359bf685d84ba975f5ae05039c  dirty=yes
+generated: 2026-11-23T15:47:10Z
+git HEAD:  5d243788323c622f4a16a5ebdda7f14207a8d2b9  dirty=no
 
 ==================== 1. git log and tags ====================
 $ sh -c git log --oneline -10; git tag
+5d24378 feat(m7): phase-7 evidence script; fresh-clone reproduce-quick log
 2fe5d8c docs(m7): README, threats (client ceiling, fsync, demo), DEV-016; reproduce targets switch topology correctly
 514cdca fix(m7): demo dashboard: final counts from the message logs, no outage at producers_stop, stubbed leader test
 c41df79 feat(m7): live demo dashboard and replay, manual fault trigger, demo spec
@@ -13,7 +14,6 @@ af1edb6 docs(m5): phase-5 evidence
 47746ff fix(m5): byte-stable figure files; evidence dirty flag covers code and docs
 9510fd3 fix(m5): evidence script records git state before writing its output
 f145423 feat(m5): cluster pilots (E1/E2 cluster3, E6 re-run), Phase 5 evidence script, E2 figure marks untested limits
-09afdc3 fix(m5): consumers re-subscribe after a broker basic.cancel (DEV-015); make test never touches the live broker
 data-freeze
 phase-0
 phase-1
@@ -24,18 +24,18 @@ phase-5
 [exit 0]
 
 ==================== 2. make test ====================
-$ docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c bench pytest -q -m not integration -p no:cacheprovider
+$ docker exec -e RMQ_GIT_COMMIT=5d243788323c622f4a16a5ebdda7f14207a8d2b9 bench pytest -q -m not integration -p no:cacheprovider
 ........................................................................ [ 20%]
 ........................................................................ [ 40%]
 ........................................................................ [ 60%]
 ........................................................................ [ 80%]
 ....................................................................     [100%]
-356 passed, 4 deselected in 7.78s
+356 passed, 4 deselected in 7.71s
 [exit 0]
 
 ==================== 3. make slides (render-deck fails on any unknown key) ====================
 $ make slides
-docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=1 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench render-deck --key-numbers results/pilot/processed/key_numbers.json --figures ../results/pilot/figures
+docker exec -e RMQ_GIT_COMMIT=5d243788323c622f4a16a5ebdda7f14207a8d2b9 -e RMQ_GIT_DIRTY=1 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench render-deck --key-numbers results/pilot/processed/key_numbers.json --figures ../results/pilot/figures
 wrote slides/deck.md
 docker run --rm -v "$PWD":/home/marp/app marpteam/marp-cli:v4.5.1 slides/deck.md --theme-set slides/theme.css -o slides/deck.pdf --allow-local-files
 [  INFO ] Converting 1 markdown...
@@ -47,10 +47,10 @@ docker run --rm -v "$PWD":/home/marp/app marpteam/marp-cli:v4.5.1 slides/deck.md
 [  INFO ] slides/deck.md => slides/deck.html
 [exit 0]
 
-==================== 4. slide count of the PDF (must be 12) ====================
-$ sh -c grep -a -c '/Type /Page\b' slides/deck.pdf || grep -a -o '/Type */Page[^s]' slides/deck.pdf | wc -l
-0
-       0
+==================== 4. slide count (must be 12): one PNG per slide rendered by Marp ====================
+$ sh -c mkdir -p slides/_preview && find slides/_preview -name 'deck.*.png' -delete && docker run --rm -v "$PWD":/home/marp/app ${MARP_IMAGE:-marpteam/marp-cli:v4.5.1} slides/deck.md --theme-set slides/theme.css --images png -o slides/_preview/deck.png --allow-local-files >/dev/null 2>&1; ls slides/_preview/deck.*.png | wc -l; ls -l slides/deck.pdf
+      12
+-rw-r--r--@ 1 ali  staff  2770395 Nov 23 07:47 slides/deck.pdf
 [exit 0]
 
 ==================== 5. every number in the deck text comes from key_numbers.json: placeholders in the template ====================
