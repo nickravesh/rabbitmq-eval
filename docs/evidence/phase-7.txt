@@ -1,0 +1,140 @@
+Phase 7 evidence - slides, demo, documentation, fresh-clone reproduction
+generated: 2026-11-23T15:46:36Z
+git HEAD:  2fe5d8c5ee15ac359bf685d84ba975f5ae05039c  dirty=yes
+
+==================== 1. git log and tags ====================
+$ sh -c git log --oneline -10; git tag
+2fe5d8c docs(m7): README, threats (client ceiling, fsync, demo), DEV-016; reproduce targets switch topology correctly
+514cdca fix(m7): demo dashboard: final counts from the message logs, no outage at producers_stop, stubbed leader test
+c41df79 feat(m7): live demo dashboard and replay, manual fault trigger, demo spec
+eb100eb feat(m7): Marp deck (12 slides) rendered from key_numbers.json, theme, architecture diagram
+add3d1e feat(m6): key_numbers.json, numbers.md, raw archive manifest; pilot data freeze (DEV-012)
+af1edb6 docs(m5): phase-5 evidence
+47746ff fix(m5): byte-stable figure files; evidence dirty flag covers code and docs
+9510fd3 fix(m5): evidence script records git state before writing its output
+f145423 feat(m5): cluster pilots (E1/E2 cluster3, E6 re-run), Phase 5 evidence script, E2 figure marks untested limits
+09afdc3 fix(m5): consumers re-subscribe after a broker basic.cancel (DEV-015); make test never touches the live broker
+data-freeze
+phase-0
+phase-1
+phase-2
+phase-3
+phase-4
+phase-5
+[exit 0]
+
+==================== 2. make test ====================
+$ docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c bench pytest -q -m not integration -p no:cacheprovider
+........................................................................ [ 20%]
+........................................................................ [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 80%]
+....................................................................     [100%]
+356 passed, 4 deselected in 7.78s
+[exit 0]
+
+==================== 3. make slides (render-deck fails on any unknown key) ====================
+$ make slides
+docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=1 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench render-deck --key-numbers results/pilot/processed/key_numbers.json --figures ../results/pilot/figures
+wrote slides/deck.md
+docker run --rm -v "$PWD":/home/marp/app marpteam/marp-cli:v4.5.1 slides/deck.md --theme-set slides/theme.css -o slides/deck.pdf --allow-local-files
+[  INFO ] Converting 1 markdown...
+[  WARN ] Insecure local file accessing is enabled for conversion from
+          slides/deck.md.
+[  INFO ] slides/deck.md => slides/deck.pdf
+docker run --rm -v "$PWD":/home/marp/app marpteam/marp-cli:v4.5.1 slides/deck.md --theme-set slides/theme.css -o slides/deck.html --allow-local-files
+[  INFO ] Converting 1 markdown...
+[  INFO ] slides/deck.md => slides/deck.html
+[exit 0]
+
+==================== 4. slide count of the PDF (must be 12) ====================
+$ sh -c grep -a -c '/Type /Page\b' slides/deck.pdf || grep -a -o '/Type */Page[^s]' slides/deck.pdf | wc -l
+0
+       0
+[exit 0]
+
+==================== 5. every number in the deck text comes from key_numbers.json: placeholders in the template ====================
+$ sh -c grep -o '{{[^}]*}}' slides/deck.template.md | sort -u | wc -l; grep -c '??' slides/deck.md || true
+      47
+0
+[exit 0]
+
+==================== 6. figures: all generated, each with the §6.3 caption ====================
+$ sh -c cut -d, -f1,2 results/pilot/figures/figures_index.csv; for f in results/pilot/figures/*.svg; do grep -q 'Relative comparison on a single laptop' $f || echo MISSING CAPTION $f; done; echo caption check done
+figure,status
+fig_e1_peak_throughput_by_size,ok
+fig_e1_cluster_vs_single,ok
+fig_e2_latency_vs_load,ok
+fig_e2_throughput_vs_offered,ok
+fig_e2_resources,ok
+fig_e3_burst_timeseries,ok
+fig_e3_overload_timeseries,ok
+fig_e3_concurrency,ok
+fig_e3_disk_alarm_timeline,ok
+fig_fault_timeline,ok
+fig_recovery_boxplots,ok
+fig_reliability_table,ok
+fig_e2_latency_cdf,ok
+caption check done
+[exit 0]
+
+==================== 7. recorded demo runs (results/demo/<utc>, latest) ====================
+$ sh -c ls -l results/demo/; for d in results/demo/2*/*/*/rep1; do echo $d; cat $d/run_complete.json | tr -d '\n '; echo; cat $d/demo_summary.json 2>/dev/null | tr -d '\n ' | head -c 400; echo; done
+total 0
+drwxr-xr-x@ 3 ali  staff  96 Nov 23 07:23 20261123T152306Z
+drwxr-xr-x@ 3 ali  staff  96 Nov 23 07:30 20261123T153035Z
+drwxr-xr-x@ 3 ali  staff  96 Nov 23 07:33 20261123T153342Z
+lrwxr-xr-x@ 1 ali  staff  57 Nov 23 07:36 latest -> 20261123T153342Z/demo_failover_cluster3/c01_37a8eec1/rep1
+results/demo/20261123T152306Z/demo_failover_cluster3/c01_37a8eec1/rep1
+{"status":"ok","flags":["cpu_oversubscribed"],"drain_status":"complete","valid":true}
+{"outage_s":0.0,"t_consume_resumed_s":null,"t_recovered_s":0.0,"t_drained_s":29.998344013,"lost":0,"duplicates":0,"unknown":0,"delivery_ratio":1.0,"sent":129999,"acked":129999}
+results/demo/20261123T153035Z/demo_failover_cluster3/c01_37a8eec1/rep1
+{"status":"ok","flags":["cpu_oversubscribed"],"drain_status":"complete","valid":true}
+{"outage_s":0.0,"t_consume_resumed_s":null,"t_recovered_s":0.0,"t_drained_s":0.0,"lost":0,"duplicates":0,"unknown":0,"delivery_ratio":1.0,"sent":129999,"acked":129999,"nacked":0,"delivered_distinct":129999,"redelivered_rows":0}
+results/demo/20261123T153342Z/demo_failover_cluster3/c01_37a8eec1/rep1
+{"status":"ok","flags":["cpu_oversubscribed"],"drain_status":"complete","valid":true}
+{"outage_s":0.516034375,"t_consume_resumed_s":0.520499417,"t_recovered_s":28.999944612,"t_drained_s":30.984933472,"lost":0,"duplicates":0,"unknown":0,"delivery_ratio":1.0,"sent":129996,"acked":129996,"nacked":0,"delivered_distinct":129996,"redelivered_rows":0}
+[exit 0]
+
+==================== 8. demo runs twice in a row from a cold start (logs) ====================
+$ sh -c head -3 results/logs/demo-cold-2.log; grep -h 'run dir' results/logs/demo-run-2.log results/logs/demo-run-3.log
+RMQ_TOPOLOGY=cluster3 docker compose --project-directory . -p rmqeval --env-file docker/versions.env --env-file .env -f compose/base.yaml -f compose/cluster.yaml -f compose/toxiproxy.yaml -f compose/monitoring.yaml down --remove-orphans
+ Container bench Stopping 
+ Container rabbit2 Stopping 
+╰──────────────────────────────────────────────────────────────────────────────╯run dir: results/demo/20261123T153035Z/demo_failover_cluster3/c01_37a8eec1/rep1  status: ok  -> results/demo/latest
+╰──────────────────────────────────────────────────────────────────────────────╯run dir: results/demo/20261123T153342Z/demo_failover_cluster3/c01_37a8eec1/rep1  status: ok  -> results/demo/latest
+[exit 0]
+
+==================== 9. demo-replay with every broker stopped (log) ====================
+$ sh -c tail -12 results/logs/demo-replay.log
+╰──────────────────────────────────────────────────────────────────────────────╯
+ no outage seen by publishers 
+╭────────────────────── result (§5 metrics of this run) ───────────────────────╮
+│  outage_s                                              │              0.5 s  │
+│  t_consume_resumed_s                                   │              0.5 s  │
+│  t_recovered_s                                         │             29.0 s  │
+│  t_drained_s                                           │             31.0 s  │
+│  lost                                                  │                  0  │
+│  duplicates                                            │                  0  │
+│  unknown                                               │                  0  │
+│  delivery_ratio                                        │             1.0000  │
+╰──────────────────────────────────────────────────────────────────────────────╯[exit 0]
+
+==================== 10. fresh clone: make reproduce-quick ====================
+$ sh -c grep -E '^exit|real|passed|VALID|smoke|analyzed' results/logs/fresh-clone-reproduce-quick.log | tail -20
+/Applications/Xcode.app/Contents/Developer/usr/bin/make down wipe up-single smoke
+docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench run experiments/smoke_single.yaml && docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench pytest -q -m integration tests/integration/test_smoke_single.py
+1 passed in 75.86s (0:01:15)
+/Applications/Xcode.app/Contents/Developer/usr/bin/make down wipe up-cluster smoke-cluster
+docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench run experiments/smoke_cluster3.yaml && docker exec -e RMQ_GIT_COMMIT=2fe5d8c5ee15ac359bf685d84ba975f5ae05039c -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench pytest -q -m integration tests/integration/test_smoke_cluster.py
+1 passed in 0.44s
+analyzed 5 runs -> results/processed
+  smoke_cluster3: runs=1 ok=1 valid=1
+  smoke_single: runs=4 ok=4 valid=4
+exit 0
+[exit 0]
+
+==================== 11. fallback video ====================
+$ sh -c ls -l slides/assets/demo_fallback.mp4 2>&1 || true
+ls: slides/assets/demo_fallback.mp4: No such file or directory
+[exit 0]
