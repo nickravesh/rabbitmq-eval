@@ -154,7 +154,7 @@ def compute_recovery(run: RunData) -> dict[str, Any] | None:
     level = 0.9 * B
     d = None
     for k in range(max(0, int(np.floor(t_f_rel))), len(consumed)):
-        if k >= t_stop_rel:
+        if k + 1 > t_stop_rel:  # the dip bin must end by t_stop, like the recovery bins (DEV-013)
             break
         if consumed[k] < level:
             d = k

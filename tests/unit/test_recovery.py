@@ -47,6 +47,14 @@ def test_C4_short_gap_below_floor_threshold():
     assert r["fault_invisible"] is True
 
 
+def test_C2b_partial_bin_at_stop_is_not_a_dip():
+    # t_stop 0.35 ms after a bin edge: bin [105, 106) is (almost) empty because production ended,
+    # not because of the fault. Dip bins must lie fully inside [t_f, t_stop) like recovery bins (DEV-013).
+    r = compute_recovery(fault_run_continuous(stop_offset_s=0.00035).build())
+    assert r["no_dip"] is True and r["t_recovered_s"] == 0
+    assert not r["never_recovered"]
+
+
 def test_C5_gap_below_scaled_threshold():
     # 20 confirms/s: median gap 50 ms -> G = 1.0 s; a 0.8-s gap is ignored
     r = compute_recovery(fault_run_continuous(confirm_rate=20, gap_after_fault=(45.0, 45.8)).build())

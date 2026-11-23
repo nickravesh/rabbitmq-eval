@@ -111,15 +111,17 @@ def fault_run_continuous(
     gap_after_fault: tuple[float, float] | None = None,
     confirms_stop_at: float | None = None,
     consumed_after_fault: float | None = None,
+    stop_offset_s: float = 0.0,
 ) -> SyntheticRunBuilder:
     """Fault at 45 s, producers stop at 105 s; steady sends/confirms/deliveries at ``confirm_rate``.
 
     ``gap_after_fault=(a, b)``: no sends/confirms/deliveries in [a, b).
     ``confirms_stop_at``: sends continue but are UNKNOWN from that time on.
     ``consumed_after_fault``: delivery rate after the fault (default: unchanged).
+    ``stop_offset_s``: producers stop this much after 105 s (a real t_stop is never on a bin edge).
     """
     b = SyntheticRunBuilder("cx")
-    b.set_fault(t_fault_s=45.0, t_stop_s=105.0, t_drain_s=110.0)
+    b.set_fault(t_fault_s=45.0, t_stop_s=105.0 + stop_offset_s, t_drain_s=110.0)
     step = 1.0 / confirm_rate
     n = int(round(105.0 * confirm_rate))
     d_acc = 0.0
