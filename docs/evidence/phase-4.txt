@@ -1,0 +1,232 @@
+Phase 4 evidence - Workload experiments E1-E3 (specs, single-node pilots, figures)
+generated: 2026-11-23T11:37:32Z
+git HEAD:  836660116bd328a3fb7ecc8a1085dcbd14511460  dirty=yes
+
+==================== 1. git log ====================
+$ git log --oneline -8
+8366601 fix(m4): 1-Hz queue depth, broker memory sized to the container, PerfTest rate weighting
+e7601b6 feat(m4): E1-E3 specs, figures and pilot target
+ffefcfa docs(m3): phase-3 evidence
+97067ae docs(m3): worklog, cross-check report and E2 figure prototype
+40b3d20 feat(m3): figure style, E2 latency figure, cross-check specs and report
+422e29e feat(m3): PerfTest runner/parser from a real capture, calibration, cap enforcement
+ed63d6e fix(m2/m3): close Phase 0-2 gaps and implement §5 metrics exactly
+a8241cb docs: add resume guide and handoff for pause
+[exit 0]
+
+==================== 2. make test ====================
+$ docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=1 bench pytest -q -m not integration -p no:cacheprovider
+........................................................................ [ 20%]
+........................................................................ [ 41%]
+........................................................................ [ 62%]
+........................................................................ [ 83%]
+........................................................                 [100%]
+344 passed, 4 deselected in 14.05s
+[exit 0]
+
+==================== 3. smoke gate after DEV-010/011 (results/logs/smoke-2026-11-23.log) ====================
+$ tail -4 results/logs/smoke-2026-11-23.log
+docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench rmqbench run experiments/smoke_single.yaml && docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=0 -e RMQ_COMPOSE_VERSION=5.7.1 bench pytest -q -m integration tests/integration/test_smoke_single.py
+.                                                                        [100%]
+1 passed in 75.50s (0:01:15)
+smoke exit=0
+[exit 0]
+
+==================== 4. validate-spec: all E1-E3 specs (counts must match §4.4) ====================
+$ docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=1 bench rmqbench validate-spec experiments/e1_peak_throughput_single.yaml experiments/e1_peak_throughput_cluster3.yaml experiments/e2_latency_vs_load_single.yaml experiments/e2_latency_vs_load_cluster3.yaml experiments/e3_burst_overload_single.yaml experiments/e3_concurrency_single.yaml experiments/e3_disk_alarm_single.yaml
+Spec experiments/e1_peak_throughput_single.yaml VALID: 12 configs, 36 runs, est. 3060s
+Spec experiments/e1_peak_throughput_cluster3.yaml VALID: 4 configs, 12 runs, est. 1020s
+Spec experiments/e2_latency_vs_load_single.yaml VALID: 14 configs, 42 runs, est. 6090s
+Spec experiments/e2_latency_vs_load_cluster3.yaml VALID: 7 configs, 21 runs, est. 3045s
+Spec experiments/e3_burst_overload_single.yaml VALID: 4 configs, 20 runs, est. 2900s
+Spec experiments/e3_concurrency_single.yaml VALID: 6 configs, 18 runs, est. 2610s
+Spec experiments/e3_disk_alarm_single.yaml VALID: 2 configs, 10 runs, est. 1750s
+[exit 0]
+
+==================== 5. plan e1_peak_throughput_single ====================
+$ sh -c docker exec bench rmqbench plan experiments/e1_peak_throughput_single.yaml | head -3
+Plan for e1_peak_throughput_single: 36 total runs (3 reps)
+  [01] e1_peak_throughput_single__c03_a28f216c__r01 (rep 1) label=classic-True-16384
+  [02] e1_peak_throughput_single__c02_20653385__r01 (rep 1) label=classic-True-1024
+[exit 0]
+
+==================== 5. plan e1_peak_throughput_cluster3 ====================
+$ sh -c docker exec bench rmqbench plan experiments/e1_peak_throughput_cluster3.yaml | head -3
+Plan for e1_peak_throughput_cluster3: 12 total runs (3 reps)
+  [01] e1_peak_throughput_cluster3__c01_8a39ad17__r01 (rep 1) label=quorum-cluster3-128
+  [02] e1_peak_throughput_cluster3__c04_d65bbaa7__r01 (rep 1) label=quorum-cluster3-131072
+[exit 0]
+
+==================== 5. plan e2_latency_vs_load_single ====================
+$ sh -c docker exec bench rmqbench plan experiments/e2_latency_vs_load_single.yaml | head -3
+Plan for e2_latency_vs_load_single: 42 total runs (3 reps)
+  [01] e2_latency_vs_load_single__c05_0fcbab1d__r01 (rep 1) label=classic-4000
+  [02] e2_latency_vs_load_single__c03_8972dca5__r01 (rep 1) label=classic-2000
+[exit 0]
+
+==================== 5. plan e2_latency_vs_load_cluster3 ====================
+$ sh -c docker exec bench rmqbench plan experiments/e2_latency_vs_load_cluster3.yaml | head -3
+Plan for e2_latency_vs_load_cluster3: 21 total runs (3 reps)
+  [01] e2_latency_vs_load_cluster3__c06_ee6e14b2__r01 (rep 1) label=quorum-cluster3-6000
+  [02] e2_latency_vs_load_cluster3__c01_ffd2d882__r01 (rep 1) label=quorum-cluster3-500
+[exit 0]
+
+==================== 5. plan e3_burst_overload_single ====================
+$ sh -c docker exec bench rmqbench plan experiments/e3_burst_overload_single.yaml | head -3
+Plan for e3_burst_overload_single: 20 total runs (5 reps)
+  [01] e3_burst_overload_single__c01_3277997c__r01 (rep 1) label=burst-classic
+  [02] e3_burst_overload_single__c04_94d6ca84__r01 (rep 1) label=overload-quorum
+[exit 0]
+
+==================== 5. plan e3_concurrency_single ====================
+$ sh -c docker exec bench rmqbench plan experiments/e3_concurrency_single.yaml | head -3
+Plan for e3_concurrency_single: 18 total runs (3 reps)
+  [01] e3_concurrency_single__c01_5390890d__r01 (rep 1) label=1P1C-classic
+  [02] e3_concurrency_single__c04_755a7b32__r01 (rep 1) label=4P4C-quorum
+[exit 0]
+
+==================== 5. plan e3_disk_alarm_single ====================
+$ sh -c docker exec bench rmqbench plan experiments/e3_disk_alarm_single.yaml | head -3
+Plan for e3_disk_alarm_single: 10 total runs (5 reps)
+  [01] e3_disk_alarm_single__c02_395d785d__r01 (rep 1) label=quorum-disk-alarm
+  [02] e3_disk_alarm_single__c01_610d947d__r01 (rep 1) label=classic-disk-alarm
+[exit 0]
+
+==================== 6. broker config in force (DEV-010/011) ====================
+$ sh -c docker exec rabbit1 rabbitmqctl eval 'application:get_env(rabbit, quorum_tick_interval).' | tail -1; grep total_memory docker/rabbitmq/90-bench-base.conf
+{ok,1000}
+total_memory_available_override_value = 2GB
+[exit 0]
+
+==================== 7. analyze pilots ====================
+$ docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=1 bench rmqbench analyze --raw results/pilot/raw --out results/pilot/processed
+analyzed 38 runs -> results/pilot/processed
+  runs.csv               38 rows
+  configs.csv            38 rows
+  peak_sustainable.csv   12 rows
+  reliability.csv        2 rows
+  recovery.csv           2 rows
+  perftest.csv           12 rows
+  timeseries.csv         567 rows
+  latency_cdf.csv        294 rows
+  e1_peak_throughput_single: runs=12 ok=12 valid=12
+  e2_latency_vs_load_single: runs=14 ok=14 valid=14
+  e3_burst_overload_single: runs=4 ok=4 valid=4
+  e3_concurrency_single: runs=6 ok=6 valid=6
+  e3_disk_alarm_single: runs=2 ok=2 valid=2
+[exit 0]
+
+==================== 8. pilot runs: validity and key metrics ====================
+$ python: r=pd.read_csv('results/pilot/processed/runs.csv'); print(r[['experiment','label','status','valid','flags','consumed_mean','p50_ms','p99_ms','sent','lost','unknown','duplicates','drain_status','outage_s','recv_rate_mean','perftest_coverage','broker_mem_peak_mib']].to_string())
+                   experiment                 label status  valid               flags  consumed_mean        p50_ms        p99_ms      sent  lost  unknown  duplicates drain_status   outage_s  recv_rate_mean  perftest_coverage  broker_mem_peak_mib
+0   e1_peak_throughput_single      classic-True-128     ok   True                 NaN   45012.707683           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    45012.707683           1.000000           373.828125
+1   e1_peak_throughput_single     classic-True-1024     ok   True                 NaN   38548.469100           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    38548.469100           1.000000           388.109375
+2   e1_peak_throughput_single    classic-True-16384     ok   True                 NaN   20403.863802           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    20403.863802           0.999983           576.957031
+3   e1_peak_throughput_single   classic-True-131072     ok   True                 NaN    5576.000000           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN     5576.000000           1.000000           547.722656
+4   e1_peak_throughput_single     classic-False-128     ok   True                 NaN   49738.827750           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    49738.827750           1.000000           372.332031
+5   e1_peak_throughput_single    classic-False-1024     ok   True                 NaN   39722.972483           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    39722.972483           1.000000           437.835938
+6   e1_peak_throughput_single   classic-False-16384     ok   True                 NaN   10400.860333           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    10400.860333           1.000000           563.343750
+7   e1_peak_throughput_single  classic-False-131072     ok   True                 NaN    8535.200800           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN     8535.200800           1.000000           509.304688
+8   e1_peak_throughput_single       quorum-True-128     ok   True                 NaN   28772.558450           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    28772.558450           1.000000           420.167969
+9   e1_peak_throughput_single      quorum-True-1024     ok   True                 NaN   20558.882350           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    20558.882350           1.000000           759.410156
+10  e1_peak_throughput_single     quorum-True-16384     ok   True                 NaN   11678.570083           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN    11678.570083           1.000000          1080.402344
+11  e1_peak_throughput_single    quorum-True-131072     ok   True                 NaN    2794.128631           NaN           NaN       NaN   NaN      NaN         NaN          NaN        NaN     2794.128631           0.949984          1124.578125
+12  e2_latency_vs_load_single           classic-500     ok   True  cpu_oversubscribed     500.000000      0.800792      2.408625   37497.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           338.359375
+13  e2_latency_vs_load_single          classic-1000     ok   True  cpu_oversubscribed    1000.000000      0.597958      2.110500   74997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           349.296875
+14  e2_latency_vs_load_single          classic-2000     ok   True  cpu_oversubscribed    2000.016667      0.327125      9.815209  149997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           347.152344
+15  e2_latency_vs_load_single          classic-3000     ok   True  cpu_oversubscribed    3000.000000      0.356208     21.518167  224997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           350.234375
+16  e2_latency_vs_load_single          classic-4000     ok   True  cpu_oversubscribed    3999.983333      0.573916     32.343792  299995.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           348.273438
+17  e2_latency_vs_load_single          classic-6000     ok   True  cpu_oversubscribed    6000.000000      0.795500     32.130084  449994.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           364.609375
+18  e2_latency_vs_load_single          classic-8000     ok   True  cpu_oversubscribed    8000.066667      0.546000     25.021042  599997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           364.917969
+19  e2_latency_vs_load_single            quorum-500     ok   True  cpu_oversubscribed     500.000000      0.973625      1.989875   37497.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           356.652344
+20  e2_latency_vs_load_single           quorum-1000     ok   True  cpu_oversubscribed    1000.000000      0.695500      1.477333   74997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           362.875000
+21  e2_latency_vs_load_single           quorum-2000     ok   True  cpu_oversubscribed    2000.000000      0.502000      7.528917  149997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           364.820312
+22  e2_latency_vs_load_single           quorum-3000     ok   True  cpu_oversubscribed    3000.000000      1.032666     21.748583  224997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           363.550781
+23  e2_latency_vs_load_single           quorum-4000     ok   True  cpu_oversubscribed    4000.016667      0.715750     18.710625  299997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           367.167969
+24  e2_latency_vs_load_single           quorum-6000     ok   True  cpu_oversubscribed    5997.783333      1.775208     37.085541  449994.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           381.105469
+25  e2_latency_vs_load_single           quorum-8000     ok   True  cpu_oversubscribed    7999.816667      1.766750     60.375375  599997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           391.949219
+26   e3_burst_overload_single         burst-classic     ok   True  cpu_oversubscribed    3142.885714      0.445792     22.365208  249999.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           359.937500
+27   e3_burst_overload_single          burst-quorum     ok   True  cpu_oversubscribed    3142.857143      1.023792     45.882291  249999.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           390.015625
+28   e3_burst_overload_single      overload-classic     ok   True  cpu_oversubscribed     981.766667  32064.245723  50569.579356  224996.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           405.355469
+29   e3_burst_overload_single       overload-quorum     ok   True  cpu_oversubscribed     980.150000  32989.171140  50852.687691  224997.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           591.156250
+30      e3_concurrency_single          1P1C-classic     ok   True                 NaN    2000.000000      0.348625     14.861375  149999.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           345.128906
+31      e3_concurrency_single           1P1C-quorum     ok   True                 NaN    2000.000000      0.558250      2.077209  149998.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           362.339844
+32      e3_concurrency_single          4P4C-classic     ok   True  cpu_oversubscribed    2000.000000      0.456209      6.675250  149996.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           350.964844
+33      e3_concurrency_single           4P4C-quorum     ok   True  cpu_oversubscribed    1999.983333      0.815958     15.080291  149996.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           359.761719
+34      e3_concurrency_single          4P1C-classic     ok   True  cpu_oversubscribed    2000.000000      0.602750      6.853458  149996.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           345.492188
+35      e3_concurrency_single           4P1C-quorum     ok   True  cpu_oversubscribed    1999.966667      0.745041     14.880292  149996.0   0.0      0.0         0.0     complete        NaN             NaN                NaN           357.933594
+36       e3_disk_alarm_single    classic-disk-alarm     ok   True  cpu_oversubscribed            NaN      0.563375   9780.213630  105000.0   0.0   4334.0         0.0     complete  20.340439             NaN                NaN           486.132812
+37       e3_disk_alarm_single     quorum-disk-alarm     ok   True  cpu_oversubscribed            NaN      0.538750   9844.433629  104998.0   0.0   4023.0         0.0     complete  20.020306             NaN                NaN           372.972656
+[exit 0]
+
+==================== 9. E3 W4 overload: queue growth rate and drain (acceptance) ====================
+$ python: t=pd.read_csv('results/pilot/processed/timeseries.csv'); o=t[t.label.str.startswith('overload')]
+for lab,g in o.groupby('label'):
+    g=g.sort_values('second').set_index('second'); a,b=g.depth.get(20),g.depth.get(60)
+    print(lab, 'depth@20s', a, 'depth@60s', b, 'growth msg/s', (b-a)/40 if a==a and b==b else None, 'max', g.depth.max(), 'last', g.depth.dropna().iloc[-1])
+print('depth sample-to-sample changes (should change every second, not every 5 s):')
+g=o[o.label=='overload-quorum'].sort_values('second'); print(g.depth.diff().iloc[10:25].tolist())
+overload-classic depth@20s 40508.0 depth@60s 121355.0 growth msg/s 2021.175 max 151303.0 last 0.0
+overload-quorum depth@20s 41819.0 depth@60s 122754.0 growth msg/s 2023.375 max 151069.0 last 0.0
+depth sample-to-sample changes (should change every second, not every 5 s):
+[2000.0, 2050.0, 2059.0, 2003.0, 2001.0, 2005.0, 2002.0, 2046.0, 2059.0, 2004.0, 2004.0, 2003.0, 2054.0, 2045.0, 2007.0]
+[exit 0]
+
+==================== 10. E3 disk alarm: confirm stall and disk_free_alarm (acceptance) ====================
+$ python: import glob,json
+from rmqbench.metrics.load import load_run
+from rmqbench.metrics.flags import node_alarm_seen
+for d in sorted(glob.glob('results/pilot/raw/e3_disk_alarm_single/*/rep1')):
+    r=load_run(d); print(r.meta['label'], 'disk_free_alarm in node_samples:', node_alarm_seen(r,'disk_free_alarm'))
+r=pd.read_csv('results/pilot/processed/runs.csv'); print(r[r.experiment=='e3_disk_alarm_single'][['label','outage_s','t_publish_resumed_s','lost','unknown','unknown_delivered','unknown_undelivered']].to_string())
+classic-disk-alarm disk_free_alarm in node_samples: True
+quorum-disk-alarm disk_free_alarm in node_samples: True
+                 label   outage_s  t_publish_resumed_s  lost  unknown  unknown_delivered  unknown_undelivered
+36  classic-disk-alarm  20.340439            20.677272   0.0   4334.0              731.0               3603.0
+37   quorum-disk-alarm  20.020306            20.320278   0.0   4023.0              682.0               3341.0
+[exit 0]
+
+==================== 11. figures from pilot data ====================
+$ docker exec -e RMQ_GIT_COMMIT=836660116bd328a3fb7ecc8a1085dcbd14511460 -e RMQ_GIT_DIRTY=1 bench rmqbench figures --processed results/pilot/processed --out results/pilot/figures
+  fig_e1_peak_throughput_by_size: ok
+  fig_e1_cluster_vs_single: skipped: needs quorum PerfTest rows for single and cluster3
+  fig_e2_latency_vs_load: ok
+  fig_e2_throughput_vs_offered: ok
+  fig_e2_latency_cdf: ok
+  fig_e2_resources: ok
+  fig_e3_burst_timeseries: ok
+  fig_e3_overload_timeseries: ok
+  fig_e3_concurrency: ok
+  fig_e3_disk_alarm_timeline: ok
+[exit 0]
+
+==================== 12. figure files ====================
+$ ls -l results/pilot/figures
+total 5472
+-rw-r--r--  1 ali  staff  191973 Nov 23 03:38 fig_e1_peak_throughput_by_size.png
+-rw-r--r--  1 ali  staff   39261 Nov 23 03:38 fig_e1_peak_throughput_by_size.svg
+-rw-r--r--  1 ali  staff  194691 Nov 23 03:38 fig_e2_latency_cdf.png
+-rw-r--r--  1 ali  staff   32762 Nov 23 03:38 fig_e2_latency_cdf.svg
+-rw-r--r--  1 ali  staff  272873 Nov 23 03:38 fig_e2_latency_vs_load.png
+-rw-r--r--  1 ali  staff   55615 Nov 23 03:38 fig_e2_latency_vs_load.svg
+-rw-r--r--  1 ali  staff  260007 Nov 23 03:38 fig_e2_resources.png
+-rw-r--r--  1 ali  staff   28343 Nov 23 03:38 fig_e2_resources.svg
+-rw-r--r--  1 ali  staff  194164 Nov 23 03:38 fig_e2_throughput_vs_offered.png
+-rw-r--r--  1 ali  staff   29018 Nov 23 03:38 fig_e2_throughput_vs_offered.svg
+-rw-r--r--  1 ali  staff  323236 Nov 23 03:38 fig_e3_burst_timeseries.png
+-rw-r--r--  1 ali  staff   66244 Nov 23 03:38 fig_e3_burst_timeseries.svg
+-rw-r--r--  1 ali  staff  155259 Nov 23 03:38 fig_e3_concurrency.png
+-rw-r--r--  1 ali  staff   31626 Nov 23 03:38 fig_e3_concurrency.svg
+-rw-r--r--  1 ali  staff  261558 Nov 23 03:38 fig_e3_disk_alarm_timeline_classic.png
+-rw-r--r--  1 ali  staff   34707 Nov 23 03:38 fig_e3_disk_alarm_timeline_classic.svg
+-rw-r--r--  1 ali  staff  242656 Nov 23 03:38 fig_e3_disk_alarm_timeline_quorum.png
+-rw-r--r--  1 ali  staff   34193 Nov 23 03:38 fig_e3_disk_alarm_timeline_quorum.svg
+-rw-r--r--  1 ali  staff  255930 Nov 23 03:38 fig_e3_overload_timeseries.png
+-rw-r--r--  1 ali  staff   59243 Nov 23 03:38 fig_e3_overload_timeseries.svg
+-rw-r--r--  1 ali  staff    2587 Nov 23 03:38 figures_index.csv
+[exit 0]
+
+==================== 13. overnight script refuses missing Batch B specs (Phase 5) ====================
+$ sh -c CAFFEINATED=1 bash scripts/overnight.sh B 2>&1 | tail -1
+missing specs (not written yet): experiments/e5_broker_crash_single.yaml experiments/e7_consumer_crash_single.yaml
+[exit 0]

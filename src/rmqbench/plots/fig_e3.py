@@ -40,7 +40,7 @@ def _timeseries_fig(processed: Path, out: Path, variant: str, xcol: str, name: s
         return {"status": f"skipped: no {variant} runs in {exps}"}
     apply_style()
     fig, axes = plt.subplots(3, 2, sharex=True, sharey="row")
-    fig.subplots_adjust(left=0.08, right=0.98, top=0.88, bottom=0.2, hspace=0.12, wspace=0.06)
+    fig.subplots_adjust(left=0.1, right=0.98, top=0.86, bottom=0.2, hspace=0.12, wspace=0.06)
     notes = []
     summary = {}
     for j, qt in enumerate(QTYPES):
@@ -57,7 +57,9 @@ def _timeseries_fig(processed: Path, out: Path, variant: str, xcol: str, name: s
             axes[1, j].plot(x, g["depth"], color=PALETTE["depth"], **kw)
             axes[2, j].plot(x, g["p99_ms"], color=series_color(qt, "single"), **kw)
             if bold:
-                summary[qt] = (float(g["depth"].max()), float(g["p99_ms"].max()))
+                # takeaway over the event only: burst window + 10 s (burst), production period (overload)
+                ev = g[(g[xcol] >= 0) & (g[xcol] < 20)] if variant == "burst" else g
+                summary[qt] = (float(ev["depth"].max()), float(ev["p99_ms"].max()))
         n_valid = int(r["valid"].fillna(False).astype(bool).sum())
         notes.append(f"{qt}: {n_valid} valid reps, bold = representative rep {rep_id}")
         if variant == "burst":
@@ -72,10 +74,12 @@ def _timeseries_fig(processed: Path, out: Path, variant: str, xcol: str, name: s
     axes[0, 0].legend(handles=[plt.Line2D([], [], color=PALETTE["published"], label="published (confirmed)"),
                                plt.Line2D([], [], color=PALETTE["consumed"], label="consumed")],
                       frameon=False, fontsize=11, loc="upper left")
-    title = {"burst": "Burst x5 for 10 s", "overload": "Sustained overload (3000 msg/s offered, 1000 msg/s capacity)"}[variant]
+    title = {"burst": "Burst x5 for 10 s", "overload": "Overload: 3000 msg/s offered, 1000 msg/s capacity"}[variant]
     if summary:
         title += ": peak depth " + ", ".join(f"{q} {d:,.0f}" for q, (d, _) in summary.items())
-    fig.suptitle(title, fontsize=16)
+        if variant == "burst":
+            title += "; peak p99 " + ", ".join(f"{q} {p:,.0f} ms" for q, (_, p) in summary.items())
+    fig.suptitle(title, fontsize=14)
     caption(fig, CAPTION, "Per-second values; rolling p99 = nearest-rank p99 of first deliveries received in each second. "
             + "; ".join(notes))
     paths = save(fig, name, out)
@@ -97,7 +101,7 @@ def fig_e3_concurrency(processed: Path, out: Path, experiments: list[str] | None
     c = read_table(processed / "configs.csv")
     if c.empty:
         return {"status": "skipped: configs.csv empty"}
-    c = c[c["experiment"].isin(exps) & (c["n_valid"] > 0)]
+    c = c[c["experiment"].isin(exps) & (c["n_valid"] > 0)].copy()
     if c.empty:
         return {"status": f"skipped: no valid configs in {exps}"}
     shapes = ["1P1C", "4P4C", "4P1C"]

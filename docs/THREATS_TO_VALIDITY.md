@@ -45,3 +45,13 @@ This document outlines the known threats to validity in the `rabbitmq-eval` benc
 ### Silent Cherry-Picking
 - **Threat**: Silently discarding failed runs or repeating runs until a desired number is reached invalidates benchmark integrity.
 - **Mitigation**: Failed runs are preserved in `*.failed-<n>` directories. Re-running requires `rmqbench run --retry-failed --note "<diagnosis>"`, and all retry notes are permanently recorded in `results/raw/<exp>/retry_notes.jsonl`.
+
+## 5. Repetitions and Host Thermals
+
+### One Repetition per Configuration (DEV-012)
+- **Threat**: Each configuration is measured once, so run-to-run variability is not observed; a transient disturbance (background process, thermal state) changes a data point without being detected.
+- **Mitigation**: Randomized configuration order within the repetition spreads drift across configurations; every run carries `client_limited` / `bench_cpu_saturated` flags and full resource samples; figures state "n = 1 per point". Differences between configurations smaller than the noise seen in the smoke and cross-check repetitions (e.g. classic 1P/1C p50 0.345–0.369 ms over 3 reps) are not interpreted.
+
+### Fanless Host (MacBook Air M4) — Thermal Throttling
+- **Threat**: Without active cooling the SoC lowers its clock under sustained load, so later runs in a long session can be slower for reasons unrelated to RabbitMQ.
+- **Mitigation**: Pilot sessions are kept to about one hour (single-node, single-node faults and cluster run separately), 10 s cooldown after every run, AC power and `caffeinate` checked by `scripts/doctor_host.sh`; `meta.json` records wall-clock start time so drift within a session can be inspected.

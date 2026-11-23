@@ -80,8 +80,8 @@ def fig_e2_latency_vs_load(processed: Path, out: Path, experiments: list[str] | 
             peaks[(qt, topo)] = pk
             if pk is not None:
                 ax.axvline(pk, color="#999999", linewidth=2, zorder=0)
-                ax.text(pk, 1.0, " peak sustainable", transform=ax.get_xaxis_transform(), color="#777777",
-                        fontsize=11, va="top")
+                ax.text(pk, 0.99, "peak sustainable ", transform=ax.get_xaxis_transform(), color="#777777",
+                        fontsize=11, va="top", ha="right")
             footnotes.append(f"{qt}-{topo}: n valid reps per point = "
                              + ", ".join(str(int(n)) for n in s["n_valid"]))
     axes[0].xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v / 1000:g}k" if v else "0"))
