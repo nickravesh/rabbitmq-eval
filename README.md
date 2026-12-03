@@ -436,7 +436,6 @@ tools/demo.py   entry point of the live demo dashboard
 | [docs/WORKLOG.md](docs/WORKLOG.md) | the dated build history and decisions |
 | [docs/evidence/](docs/evidence/) | the acceptance evidence for each build phase and the PerfTest cross-check |
 | [slides/numbers.md](slides/numbers.md) | every number on the slides, with the table cell it comes from |
-| [RESUME_GUIDE.md](RESUME_GUIDE.md) | historical hand-off notes from an early build phase. Out of date; the plan is authoritative |
 
 ---
 
