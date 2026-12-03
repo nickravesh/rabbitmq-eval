@@ -61,3 +61,31 @@
 - 2026-11-23: Phase 6 under DEV-012 (data freeze of the pilot results of record): `rmqbench key-numbers` writes results/pilot/processed/key_numbers.json (147 numbers, each with its source cell; 2 null = E2 single-node "first failing rate", none tested); `rmqbench numbers-md` generates slides/numbers.md; `make archive-raw RAW=results/pilot/raw` wrote results/pilot/raw_manifest.json (60 runs, 1215 files, SHA-256 each) and a 287 MB tarball in results/archive/ (not committed). The accidentally committed raw folder results/pilot/_archive_e6_pre_dev015/ (commit 09afdc3) is untracked and ignored from now on. Tag data-freeze.
 - 2026-11-23: Phase 7. Deck: slides/deck.template.md (12 slides, speaker notes with the number each rests on) rendered by `rmqbench render-deck` from key_numbers.json (47 distinct placeholders; an unknown key fails `make slides`); theme.css (white, 28-pt body, 40-pt titles, §6.3 palette); hand-written architecture.svg. Demo: experiments/demo_failover_cluster3.yaml, `rmqbench demo` (rich dashboard, ENTER fires the fault, auto-fire at pre_fault_s + 60 s) and `demo-replay` (same renderer over the recorded files, 1x); DEV-016. Recorded demo runs: 20261123T152306Z (pre-fix dashboard code; run itself fine), 20261123T153035Z and 20261123T153342Z — the last two back to back after `make down && make up-demo`; latest -> 20261123T153342Z (0.5-s confirm gap, drain 31 s, 0 lost/unknown). `make demo-replay` verified with rabbit1-3, Prometheus and Grafana stopped. Fixed on the way: reproduce-quick/reproduce never switched topology correctly (missing down+wipe; make also skips repeated goals); one more e2e test depended on the live broker's leader. Fresh clone (scratch dir) `make reproduce-quick`: exit 0 in 5 min 36 s, both smoke tests passed (results/logs/fresh-clone-reproduce-quick.log).
 - 2026-11-23: Not done in Phase 7: slides/assets/demo_fallback.mp4 (a screen recording; needs the user — README "Live demo" says how). Stretch items F2/F4/E4/E8/F9 not implemented. Full-repetition batches not run (DEV-012).
+- 2026-12-03: Commit messages rewritten with `git filter-branch --msg-filter` to remove a `Co-Authored-By: Claude …` line that the user had not agreed to. Only the messages changed: every commit keeps its files (tree), author, date and subject. The first 10 commits (up to tag phase-2) keep their IDs; the 24 commits from `ed63d6e` onward got new IDs, and tags phase-3, phase-4, phase-5, phase-7 and data-freeze were moved to the rewritten commits. Commit IDs recorded before this date (in this log, every run's `meta.json`, `results/pilot/raw_manifest.json`, `slides/numbers.md` and `docs/evidence/`) are the old IDs; translate them with this table:
+
+  | Old ID | New ID | Commit |
+  |---|---|---|
+  | `ed63d6e` | `f5199f7` | fix(m2/m3): close Phase 0-2 gaps and implement §5 metrics exactly |
+  | `422e29e` | `e557a2d` | feat(m3): PerfTest runner/parser from a real capture, calibration, cap enforcement |
+  | `40b3d20` | `941a705` | feat(m3): figure style, E2 latency figure, cross-check specs and report |
+  | `97067ae` | `9986a77` | docs(m3): worklog, cross-check report and E2 figure prototype |
+  | `ffefcfa` | `f42f51a` | docs(m3): phase-3 evidence |
+  | `e7601b6` | `e54f220` | feat(m4): E1-E3 specs, figures and pilot target |
+  | `8366601` | `e6499b0` | fix(m4): 1-Hz queue depth, broker memory sized to the container, PerfTest rate weighting |
+  | `b14bf62` | `fbcc6b7` | feat(m4): single-node pilot results of record, figure fixes, Phase 4 evidence |
+  | `b46c306` | `aa13c78` | feat(m5): E5-E7 fault specs, fault figures, pilot targets; fix consumer respawn and client node order |
+  | `b087371` | `1a79e93` | fix(m5): R3 dip bins must end by t_stop (DEV-013) |
+  | `f898624` | `3b4a27c` | feat(m5): single-node fault pilots (E5, E7); R1 n/a without confirms (DEV-014); fault figure fixes |
+  | `09afdc3` | `69a920a` | fix(m5): consumers re-subscribe after a broker basic.cancel (DEV-015); make test never touches the live broker |
+  | `f145423` | `1920392` | feat(m5): cluster pilots (E1/E2 cluster3, E6 re-run), Phase 5 evidence script, E2 figure marks untested limits |
+  | `9510fd3` | `9e31548` | fix(m5): evidence script records git state before writing its output |
+  | `47746ff` | `7907d28` | fix(m5): byte-stable figure files; evidence dirty flag covers code and docs |
+  | `af1edb6` | `02453f9` | docs(m5): phase-5 evidence |
+  | `add3d1e` | `df2a9f4` | feat(m6): key_numbers.json, numbers.md, raw archive manifest; pilot data freeze (DEV-012) |
+  | `eb100eb` | `cf0a672` | feat(m7): Marp deck (12 slides) rendered from key_numbers.json, theme, architecture diagram |
+  | `c41df79` | `726cdab` | feat(m7): live demo dashboard and replay, manual fault trigger, demo spec |
+  | `514cdca` | `bf6bc37` | fix(m7): demo dashboard: final counts from the message logs, no outage at producers_stop, stubbed leader test |
+  | `2fe5d8c` | `0652dfd` | docs(m7): README, threats (client ceiling, fsync, demo), DEV-016; reproduce targets switch topology correctly |
+  | `5d24378` | `bb8fbd1` | feat(m7): phase-7 evidence script; fresh-clone reproduce-quick log |
+  | `d92f706` | `db75c2b` | docs(m7): phase-7 evidence and worklog |
+  | `c749329` | `15bc36e` | docs: redesign README around results, data flow and quick start |
