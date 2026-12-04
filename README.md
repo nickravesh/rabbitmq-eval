@@ -8,7 +8,7 @@
 ![PerfTest 2.26.0](https://img.shields.io/badge/PerfTest-2.26.0-555555)
 ![Pilot runs 60/60 valid](https://img.shields.io/badge/pilot_runs-60%2F60_valid-2E7D32)
 
-[Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Data layout](#how-the-data-is-organised) · [Experiments](#the-experiments) · [Live demo](#live-demo) · [Docs](#documentation)
+[Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Data layout](#how-the-data-is-organised) · [Experiments](#the-experiments) · [Live demo](#live-demo) · [Further reading](#further-reading)
 
 <table>
   <tr>
@@ -20,7 +20,7 @@
 </table>
 
 > [!IMPORTANT]
-> **Read the numbers as relative comparisons.** Every broker and client shares one fanless MacBook Air and one Docker Desktop VM, and each configuration was measured once. The numbers compare configurations measured in the same environment (classic vs quorum, confirms on vs off, one node vs three). They are not absolute performance figures for RabbitMQ. See [Threats to validity](docs/THREATS_TO_VALIDITY.md).
+> **Read the numbers as relative comparisons.** Every broker and client shares one fanless MacBook Air and one Docker Desktop VM, and each configuration was measured once. The numbers compare configurations measured in the same environment (classic vs quorum, confirms on vs off, one node vs three). They are not absolute performance figures for RabbitMQ. See [What limits these numbers](#what-limits-these-numbers).
 
 ## Where to start
 
@@ -37,7 +37,7 @@
 
 ## Results
 
-The results of record are a **pilot**: every configuration run once. That's **60 runs across 11 experiments, all 60 valid**. A fanless laptop throttles during a 10-hour batch, which would bias the later runs, so the full 3–5-repetition batches are kept runnable but separate ([DEV-012](docs/DEVIATIONS.md)).
+The results of record are a **pilot**: every configuration run once. That's **60 runs across 11 experiments, all 60 valid**. A fanless laptop throttles during a 10-hour batch, which would bias the later runs, so the full 3–5-repetition batches are kept runnable but separate.
 
 **Key findings**
 
@@ -105,6 +105,15 @@ At 128 KB a classic persistent queue moves 731 MB/s. Each cell is one run, so ex
 
 </details>
 
+### What limits these numbers
+
+- **One laptop.** Three brokers and all the clients share one fanless MacBook Air and one Docker VM. Compare configurations with each other; don't read the numbers as absolute.
+- **Correlated failures.** All "nodes" share one disk and one CPU, whereas real servers fail independently.
+- **Client ceiling.** The Python clients reach 0.21 of PerfTest's rate, so peak throughput (E1) comes from PerfTest, and latency above the clients' limit wasn't measured.
+- **fsync.** Docker Desktop's virtual disk may not honour fsync like a server disk, so the durability results are optimistic.
+- **One run per configuration.** There are no error bars. For example, the quorum leader-kill stall appeared in one of two runs.
+- **Nothing is dropped.** Every run is kept and flagged, and `make all-experiments` repeats each configuration 3–5 times for anyone who wants error bars.
+
 ---
 
 ## How it works
@@ -150,7 +159,7 @@ flowchart TB
 
 - **Open-loop producers.** Messages are sent on a fixed schedule, so a slow broker shows up as higher latency, not as fewer messages sent.
 - **Every message is tracked.** Each one is logged when it's sent, confirmed and received. Joining the logs gives each message's fate: lost, unknown or duplicated.
-- **Validated against RabbitMQ PerfTest.** The harness and PerfTest agree on rate (2,000 vs 2,001 msg/s for both queue types). See [`docs/evidence/crosscheck.md`](docs/evidence/crosscheck.md).
+- **Validated against RabbitMQ PerfTest.** The harness and PerfTest agree on rate (2,000 vs 2,001 msg/s for both queue types). The cross-check runs are in [`results/processed/`](results/processed/).
 - **Spec-driven and traceable.** One command runs a spec. `meta.json` records versions, image digests, the git commit, host details and the resolved configuration.
 
 ---
@@ -210,7 +219,7 @@ To recompute everything from raw data, run `rmqbench analyze --raw <tree> --out 
 | Publisher confirms | The broker acknowledges each message it has safely accepted, so the producer knows which ones made it. |
 | Prefetch | How many unacknowledged messages a consumer may hold at once (100 in the fault runs). |
 
-**Reliability buckets** (whole run, judged after the queues drain; plan §5.3)
+**Reliability buckets** (whole run, judged after the queues drain)
 
 | Bucket | Rule |
 |---|---|
@@ -219,7 +228,7 @@ To recompute everything from raw data, run `rmqbench analyze --raw <tree> --out 
 | Undelivered (no confirms) | With confirms off: sent but never delivered. |
 | Duplicates | Extra deliveries of a message already delivered. |
 
-**Recovery metrics** (fault runs; plan §5.5)
+**Recovery metrics** (fault runs only)
 
 | Metric | Meaning |
 |---|---|
@@ -228,7 +237,7 @@ To recompute everything from raw data, run `rmqbench analyze --raw <tree> --out 
 | R3: throughput recovered | When the consume rate is back to at least 90% of its pre-fault level for 5 seconds in a row. |
 | R4: backlog drained | When queue depth is back to its pre-fault level. |
 
-**Other conventions:** percentiles use the nearest-rank method with no interpolation, and p99 needs at least 100 samples. A run is *valid* if it finished cleanly with no unexpected or returned messages and the topology checked out (plan §5.6).
+**Other conventions:** percentiles use the nearest-rank method with no interpolation, and p99 needs at least 100 samples. A run is *valid* if it finished cleanly with no unexpected or returned messages and the topology checked out. The code that computes all of these is in [`src/rmqbench/metrics/`](src/rmqbench/metrics/).
 
 **Fault scenarios**
 
@@ -293,7 +302,7 @@ If all four steps pass, the whole tool chain works on your machine.
 |---|---|---|
 | `BROKER_CPUS` / `BROKER_MEM` | 1.5 / 2g | per broker container (the single node and each cluster node) |
 | `BENCH_CPUS` / `BENCH_MEM` | 3 / 3g | the client container (producers, consumers, sampler) |
-| `RATE_SCALE` | 1.0 | multiplies every target rate; use 0.6 on a Docker VM with 6–7 CPUs (plan §3.4) |
+| `RATE_SCALE` | 1.0 | multiplies every target rate; use 0.6 on a Docker VM with 6–7 CPUs |
 
 </details>
 
@@ -321,7 +330,7 @@ The first starts one broker and the bench container (`up-cluster` starts three).
 > **Switching between one node and the cluster needs `make down wipe` first.** A single node won't boot on a cluster's data volume.
 
 > [!CAUTION]
-> **A failed run is never re-run silently.** Diagnose it first with the [run failure playbook](docs/RUN_FAILURE_PLAYBOOK.md), then retry it explicitly:
+> **A failed run is never re-run silently.** It stays on disk with its logs. Diagnose it first: check `run_complete.json` for status and flags, then the `events-*.jsonl` timeline, `worker_stats-*.csv` (client CPU and lag) and the broker log in its run folder. Then retry it explicitly, with your diagnosis as the note:
 > ```bash
 > make run EXP="--retry-failed --note '<diagnosis>' experiments/<spec>.yaml"
 > ```
@@ -336,7 +345,7 @@ The first starts one broker and the bench container (`up-cluster` starts three).
 | Setup | `make init` | copy `.env.example` to `.env` (keeps an existing one) |
 | | `make doctor` | check Docker is running and has enough CPU and memory |
 | | `make build` | build the bench image |
-| | `make verify-images` | pull every pinned image and record its digest in `docs/evidence/images.txt` |
+| | `make verify-images` | pull every pinned image and record its digest |
 | | `make lock` | regenerate `uv.lock` |
 | | `make check-clock` | check the monotonic clock inside Docker |
 | Environment | `make up-single` / `make up-cluster` | start 1 or 3 brokers plus the bench container |
@@ -374,7 +383,7 @@ The first starts one broker and the bench container (`up-cluster` starts three).
 | E6 | Kill the queue's node; lose the quorum majority | 3 nodes | F3, F5 | `e6_leader_kill_cluster3`, `e6_quorum_loss_cluster3` | 2 + 1 |
 | E7 | Crash a consumer holding prefetched messages | one node | F6 | `e7_consumer_crash_single` | 2 |
 
-Supporting specs: `smoke_single` and `smoke_cluster3` (the gate before any experiment), `calibrate_single`, `crosscheck_*` (comparison with PerfTest) and `demo_failover_cluster3`. Exact grids are in [implementation-plan.md §4.4](implementation-plan.md). The metric code is in [`src/rmqbench/metrics/`](src/rmqbench/metrics/).
+Supporting specs: `smoke_single` and `smoke_cluster3` (the gate before any experiment), `calibrate_single`, `crosscheck_*` (comparison with PerfTest) and `demo_failover_cluster3`. Each spec file in [`experiments/`](experiments/) holds its exact grid, workload, phases and fault steps.
 
 ---
 
@@ -419,23 +428,22 @@ results/        pilot/ (results of record), raw/ + processed/ + figures/ (full b
                 calibration.json, demo/, archive/
 slides/         deck.template.md (edit this), deck.md (generated), theme.css, numbers.md
 monitoring/     Prometheus config and Grafana dashboards for the demo
-docs/           deviations, threats to validity, failure playbook, work log, evidence/
 tools/demo.py   entry point of the live demo dashboard
 ```
 
 ---
 
-## Documentation
+## Further reading
 
-| Document | Read it when you want… |
+| File | Read it when you want… |
 |---|---|
-| [implementation-plan.md](implementation-plan.md) | the full specification: design choices, experiment grids, exact metric definitions (§5), figures, QA rules |
-| [docs/DEVIATIONS.md](docs/DEVIATIONS.md) | every place the build departs from the plan (DEV-001 to DEV-016), with the reason |
-| [docs/THREATS_TO_VALIDITY.md](docs/THREATS_TO_VALIDITY.md) | the limits on what the numbers can show |
-| [docs/RUN_FAILURE_PLAYBOOK.md](docs/RUN_FAILURE_PLAYBOOK.md) | to diagnose a failed or suspicious run |
-| [docs/WORKLOG.md](docs/WORKLOG.md) | the dated build history and decisions |
-| [docs/evidence/](docs/evidence/) | the acceptance evidence for each build phase and the PerfTest cross-check |
 | [slides/numbers.md](slides/numbers.md) | every number on the slides, with the table cell it comes from |
+| [slides/deck.md](slides/deck.md) | the 12-slide deck as text, including the speaker notes |
+| [results/pilot/processed/](results/pilot/processed/) | the analysis tables behind every result (CSV) |
+| [results/pilot/figures/figures_index.csv](results/pilot/figures/figures_index.csv) | a list of every figure and what it shows |
+| [experiments/](experiments/) | the exact configuration of every experiment |
+| [src/rmqbench/metrics/](src/rmqbench/metrics/) | how each metric is computed |
+| [results/COMMIT_IDS.md](results/COMMIT_IDS.md) | to match a commit ID recorded in a results file before 2026-12-03 to a commit in this repository |
 
 ---
 
@@ -451,8 +459,7 @@ Issues and pull requests are welcome.
 
 1. Open an issue first to discuss anything bigger than a small fix.
 2. Keep measurement-path changes in their own pull request, and say which results they invalidate.
-3. If a change departs from [implementation-plan.md](implementation-plan.md), add a `DEV-xxx` entry to [docs/DEVIATIONS.md](docs/DEVIATIONS.md).
-4. Run `make test` before you push.
+3. Run `make test` before you push.
 
 ## License
 
