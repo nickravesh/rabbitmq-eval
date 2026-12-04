@@ -18,6 +18,5 @@ results/archive/
 slides/_preview/
 slides/deck.html
 
-# Project plan and docs: kept locally, not in git
 implementation-plan.md
 docs/
